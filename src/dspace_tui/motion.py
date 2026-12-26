@@ -3,6 +3,7 @@
 TEXTUAL_ANIMATIONS=none in the environment turns all of it off, and the app says the same without it.
 """
 
+from functools import lru_cache
 from time import monotonic
 
 from rich.segment import Segment
@@ -30,7 +31,12 @@ def moves(widget: Widget) -> bool:
 def gradient(widget: Widget) -> Gradient:
     """From one color of the theme to another, for everything that is a measure or a light."""
     colors = widget.app.theme_variables
-    return Gradient.from_colors(Color.parse(colors["secondary"]), Color.parse(colors["primary"]))
+    return between(colors["secondary"], colors["primary"])
+
+
+@lru_cache(8)
+def between(first: str, last: str) -> Gradient:
+    return Gradient.from_colors(Color.parse(first), Color.parse(last))
 
 
 def spinner() -> str:
@@ -52,6 +58,12 @@ def lit(text: str, light: float, tail: float, dark: Color, colors: Gradient) -> 
         for place, character in enumerate(text)
     ]
     return Content.assemble(*cells)
+
+
+@lru_cache(2048)
+def shade(dark: Color, color: Color, level: int, background: Color) -> Style:
+    """One of eight steps from dark to a color, on the background."""
+    return Style(color=dark.blend(color, level / 8 * 0.6).rich_color, bgcolor=background.rich_color)
 
 
 class Skeleton(Widget):
@@ -85,11 +97,14 @@ class Skeleton(Widget):
         # A bit later in each line, so that the light leans
         way = width + tail + self.size.height
         light = monotonic() % self.TURN / self.TURN * way - y if moves(self) else -way
-        colors = gradient(self)
-        segments = []
-        for place in range(length):
-            color = dark.blend(colors.get_color(place / max(width, 1)), glow(place, light, tail) * 0.6)
-            segments.append(Segment("▄", Style(color=color.rich_color, bgcolor=background.rich_color)))
+        # Most of the line is dark, and two cells at a time look the same as one
+        first, last = max(int(light - tail) // 2 * 2, 0), min(int(light) + 2, length)
+        segments = [Segment("▄" * min(first, length), shade(dark, dark, 0, background))]
+        for place in range(first, last, 2):
+            color = gradient(self).get_color(place / width)
+            level = round(glow(place, light, tail) * 8)
+            segments.append(Segment("▄" * min(2, last - place), shade(dark, color, level, background)))
+        segments.append(Segment("▄" * (length - max(first, last)), shade(dark, dark, 0, background)))
         return Strip(segments, length).extend_cell_length(width, blank)
 
 
