@@ -14,7 +14,6 @@ from dspace import AsyncDSpaceClient
 from dspace import DSpaceBitstream
 from dspace import DSpaceObject
 from dspace import SearchFilter
-from platformdirs import user_downloads_path
 from textual.app import App
 from textual.reactive import reactive
 from textual.signal import Signal
@@ -34,11 +33,11 @@ from dspace_tui.connection import open_client
 from dspace_tui.entities import find_linked
 from dspace_tui.home import HomeScreen
 from dspace_tui.item import ItemScreen
+from dspace_tui.item import downloads_folder
 from dspace_tui.item import free_path
 from dspace_tui.mine import MyDSpaceScreen
 from dspace_tui.motion import Skeleton
 from dspace_tui.profile import ProfileScreen
-from dspace_tui.search import RelatedScreen
 from dspace_tui.search import SearchScreen
 from dspace_tui.servers import ServersScreen
 from dspace_tui.session import Session
@@ -111,6 +110,8 @@ class DSpaceTui(App[None]):
         self.owner: str | None = None
         # The files that are being downloaded
         self.downloads: dict[str, Download] = {}
+        # The first item with a thumbnail that can't be shown, where it says how to see it
+        self.item_without_picture = ""
         # What is being changed on the server
         self.changes: set[asyncio.Task] = set()
         self.register_theme(THEME)
@@ -264,7 +265,7 @@ class DSpaceTui(App[None]):
     async def search_screen(self) -> SearchScreen:
         """Go to the search, whatever is open there."""
         await self.switch_mode(self.tabs["search"])
-        while not isinstance(self.screen, SearchScreen) or isinstance(self.screen, RelatedScreen):
+        while type(self.screen) is not SearchScreen:
             await self.pop_screen()
         return self.screen
 
@@ -307,8 +308,7 @@ class DSpaceTui(App[None]):
         """Save a file. It goes on when the person leaves the item."""
         if file.uuid in self.downloads:
             return
-        folder = user_downloads_path()
-        folder = folder if folder.is_dir() else Path.cwd()
+        folder = downloads_folder()
         try:
             # Somewhere else until it is complete, so that nobody opens half of a file
             place = Path(tempfile.mkdtemp(prefix=".dspace-tui-", dir=folder))

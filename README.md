@@ -39,6 +39,8 @@ app asks for one and shows the servers that you used before.
   each one as you go.
 - **Reviews:** take one, look at the item and its files, and approve it, send it back with a reason, edit it, rate it or
   choose the reviewer. It depends on what the step of the workflow lets you do.
+- **Waiting submissions:** administrators see how long each one waits and who has it. They can give the reviews to someone
+  else, send back or delete many at once, and save the list for a spreadsheet.
 - **Items:** what they are about, all their metadata, and their files, to download.
 - **Content administration:** press `e` on an item, a collection or a community to edit its metadata, files and permissions,
   to move, hide, withdraw or delete it, or to create something in it. You only see what the server lets you do.
@@ -92,6 +94,7 @@ The footer shows the other keys of each screen, and the mouse works too.
 | 0.6.0 | System administration: processes, import and export, curation, reports, statistics, audit, health and alerts |
 | 0.7.0 | Integrations: quality assurance, suggestions, COAR Notify, ORCID and OAI |
 | 0.8.0 | People, projects and other kinds of items: what is related to each one, and searches in one kind |
+| 0.9.0 | What waits for a review: how long, for whom, and what to do about many of them at once |
 | 1.0.0 | Everything that an administrator does in the web interface that makes sense in a terminal |
 
 The [milestones](https://github.com/vitorsilverio/dspace-tui/milestones) show what is done.

@@ -63,8 +63,11 @@ Input.box:focus { background-tint: $background 0%; }
     align-horizontal: center;
     display: none;
     & > * { width: auto; height: auto; max-height: 16; }
+    & > Static { width: 100%; padding: 0 2; color: $foreground 60%; }
 }
 #place { height: auto; }
+#case { width: 2fr; }
+#case #preview { width: 1fr; height: 1fr; }
 
 /* Communities */
 #tree { width: 2fr; background: $background; }
@@ -135,7 +138,7 @@ Choice OptionList { width: 64; max-width: 95%; height: auto; max-height: 90%; }
 
 /* Less room: what matters less goes away */
 .-narrow {
-    #dates, #preview, #most { display: none; }
+    #dates, #preview, #case, #most { display: none; }
     #overview { height: 8; }
     .side { width: 28; }
 }

@@ -1,5 +1,8 @@
 """Finding items."""
 
+from collections.abc import Sequence
+from typing import Any
+
 from dspace import DSpaceObject
 from dspace import Facet
 from dspace import SearchConfiguration
@@ -97,9 +100,12 @@ class SearchScreen(ServerScreen):
         self.end(filters, failed=found is None)
         if found is None:
             return
-        items = [hit.object for hit in found.hits]
         results.show(
-            items, page, self.SIZE, found.page.totalElements, "Nothing found. Try other words or fewer filters."
+            self.shown(found),
+            page,
+            self.SIZE,
+            found.page.totalElements,
+            "Nothing found. Try other words or fewer filters.",
         )
         self.facets = found.facets
         self.show_filters()
@@ -109,6 +115,10 @@ class SearchScreen(ServerScreen):
     async def find_items(self, page: int) -> SearchResults:
         await self.configure()
         return await self.client.search(page=page, size=self.SIZE, sort=self.sort, **self.asked())
+
+    def shown(self, found: SearchResults) -> Sequence[Any]:
+        """What goes in the list."""
+        return [hit.object for hit in found.hits]
 
     async def configure(self) -> None:
         """Use the filters and orders that the repository has for a kind of item.
@@ -175,17 +185,26 @@ class SearchScreen(ServerScreen):
         self.start(self.search(event.page))
 
     def on_result_list_item_highlighted(self, event: ResultList.ItemHighlighted) -> None:
-        self.query_one("#preview", Details).show(event.item)
+        self.show_preview(event.item)
+
+    def show_preview(self, item: Any) -> None:
+        self.query_one("#preview", Details).show(item)
 
     def on_result_list_item_chosen(self, event: ResultList.ItemChosen) -> None:
-        self.app.open_item(event.item)
+        self.open(event.item)
+
+    def open(self, item: Any) -> None:
+        self.app.open_item(item)
 
     def on_facet_list_chosen(self, event: FacetList.Chosen) -> None:
-        if event.filter.name == KIND and event.filter.operator == "equals":
-            self.kind = event.filter.value
+        self.narrow(event.filter, event.label)
+
+    def narrow(self, search_filter: SearchFilter, label: str) -> None:
+        if search_filter.name == KIND and search_filter.operator == "equals":
+            self.kind = search_filter.value
             self.start(self.search())
-        elif event.filter not in [search_filter for search_filter, _ in self.filters]:
-            self.filters.append((event.filter, event.label))
+        elif search_filter not in [one for one, _ in self.filters]:
+            self.filters.append((search_filter, label))
             self.start(self.search())
 
     def on_facet_list_filter_removed(self, event: FacetList.FilterRemoved) -> None:

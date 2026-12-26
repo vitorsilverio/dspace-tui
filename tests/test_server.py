@@ -164,11 +164,13 @@ def deposits():
         community = client.create_community({"dc.title": "Deposits"})
         collection = client.create_collection({"dc.title": "Reviewed theses"}, community)
         users = []
-        for name, role in (("Sue", EndpointGroup.SUBMITTERS), ("Ed", EndpointGroup.WORKFLOW_EDITOR)):
-            user = client.create_eperson(f"{name.lower()}@example.org", name, "Test")
-            users.append(user)
-            client.change_password(user, "Reader-password-1")
-            client.add_group_member(client.create_collection_role(collection, role), user)
+        for names, role in ((("Sue",), EndpointGroup.SUBMITTERS), (("Ed", "Kim"), EndpointGroup.WORKFLOW_EDITOR)):
+            group = client.create_collection_role(collection, role)
+            for name in names:
+                user = client.create_eperson(f"{name.lower()}@example.org", name, "Test")
+                users.append(user)
+                client.change_password(user, "Reader-password-1")
+                client.add_group_member(group, user)
         with DSpaceClient(SERVER) as submitter:
             submitter.login("sue@example.org", "Reader-password-1")
             # The server takes a moment to notice the new permission
@@ -176,7 +178,7 @@ def deposits():
                 if submitter.find_authorized_collections(CollectionAction.SUBMIT).objects:
                     break
                 time.sleep(0.5)
-        yield
+        yield collection
         client.delete_community(community)
         for user in users:
             client.delete_eperson(user)
@@ -257,6 +259,67 @@ async def choose(here, option: str) -> None:
     await here.press("e")
     await here.point("OptionList", option)
     await here.press("enter")
+
+
+@pytest.fixture
+def waiting(deposits):
+    """Three submissions in the review. Ed took the first one."""
+    with DSpaceClient(SERVER) as client:
+        client.login("sue@example.org", "Reader-password-1")
+        sent = []
+        for title in ("Slow stripes", "Slower stripes", "Lost stripes"):
+            metadata = {"dc.title": title, "dc.contributor.author": "Zimmer, Zoe", "dc.date.issued": "2026"}
+            submission = client.fill_submission(client.create_submission(deposits), {**metadata, "dc.type": "Thesis"})
+            submission = client.upload_submission_file(submission, b"words", name="thesis.txt")
+            sent.append(client.submit(client.accept_submission_license(submission)).id)
+    with DSpaceClient(SERVER) as client:
+        client.login("ed@example.org", "Reader-password-1")
+        tasks = client.get_pool_tasks(client.get_current_user()).objects
+        client.claim_task(next(task for task in tasks if client.get_task_workflow_item(task).id == sent[0]))
+    return deposits
+
+
+async def test_moves_what_waits_for_a_review(terminal, waiting, tmp_path):
+    async with terminal(SERVER, size=(150, 50)) as here:
+        await log_in(here, "admin@example.org", "admin")
+        await here.press("5")
+        await here.point("#sections", "Waiting submissions")
+        assert "Less than a week" in here.text
+        await here.press("3")
+        await go_to(here, "Deposits")
+        await here.press("enter")
+        await go_to(here, "Reviewed theses")
+        await choose(here, "What waits to enter it")
+        for text in ("Slow stripes", "Slower stripes", "Lost stripes", "Edit: Ed Test", "Edit: nobody took it"):
+            assert text in here.text
+        assert "Sue Test" in here.text
+        await here.point("#filters", "Less than a week")
+        await here.press("enter")
+        assert "1-3 of 3" in here.text
+
+        # From one reviewer to another
+        await here.point("#results", "Slow stripes")
+        await choose(here, "Give to a reviewer")
+        await choose_found(here, "Kim")
+        assert "Edit: Kim Test" in here.text
+        assert "Edit: Ed Test" not in here.text
+        await choose(here, "Return to the other reviewers")
+        assert "Edit: Kim Test" not in here.text
+
+        await here.point("#results", "Slower stripes")
+        await choose(here, "Send back to the submitter")
+        await here.press("up", "enter")
+        assert "Not sent" in here.text
+        # One that is in the review, and one that is not
+        await here.press("a")
+        await here.point("#results", "Slow stripes")
+        await here.press("space", "d")
+        assert len((tmp_path / "waiting-submissions.csv").read_text().splitlines()) == 3
+        await choose(here, "Delete")
+        await here.press("up", "enter")
+        assert "Slower stripes" not in here.text
+        assert "Lost stripes" not in here.text
+        assert "Slow stripes" in here.text
 
 
 async def test_manages_the_content(terminal, tmp_path):

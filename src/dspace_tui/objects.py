@@ -22,6 +22,8 @@ FACETS = {
     "entityType": "Kind of item",
     "access_status": "Access",
     "itemtype": "Type",
+    "namedresourcetype": "State",
+    "waiting": "Without a change for",
 }
 
 
@@ -133,6 +135,8 @@ def facet_label(facet: str, label: str) -> str:
     label = one_line(label)
     if facet == "has_content_in_original_bundle":
         return {"true": "Yes", "false": "No"}.get(label, label)
+    if facet == "namedresourcetype":
+        return {"Workflow": "In the review", "Workspace": "Not sent"}.get(label, label)
     if facet == "access_status":
         return label.replace(".", " ").capitalize()
     if facet == "entityType":

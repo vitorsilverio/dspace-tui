@@ -11,6 +11,7 @@ from dspace import DSpaceBitstream
 from dspace import DSpaceObject
 from dspace import Identifier
 from dspace.content import CollectionAction
+from platformdirs import user_downloads_path
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal
@@ -190,9 +191,15 @@ class ItemScreen(ServerScreen):
 
     async def load_thumbnail(self) -> None:
         # Most items have none, so nothing says that it is loading or that it failed
-        if images.available():
-            with suppress(ServerProblem):
-                self.query_one("#thumbnail", Picture).show(await self.app.ask(self.find_thumbnail))
+        with suppress(ServerProblem):
+            widget = self.query_one("#thumbnail", Picture)
+            if images.available():
+                widget.show(await self.app.ask(self.find_thumbnail))
+            elif self.app.item_without_picture in ("", self.item.uuid) and (text := images.how_to_install()):
+                # Once is enough for who doesn't want them
+                if await self.app.ask(self.client.get_item_thumbnail, self.item):
+                    self.app.item_without_picture = self.item.uuid
+                    widget.say(text)
 
     async def find_thumbnail(self) -> Any:
         thumbnail = await self.client.get_item_thumbnail(self.item)
@@ -410,6 +417,11 @@ def doi_text(identifier: Identifier) -> str:
     state = objects.readable(identifier.identifierStatus or "").lower()
     waits = f" ({state})" if state and state != "is registered" else ""
     return f"{objects.one_line(identifier.value).removeprefix('https://doi.org/').removeprefix('doi:')}{waits}"
+
+
+def downloads_folder() -> Path:
+    folder = user_downloads_path()
+    return folder if folder.is_dir() else Path.cwd()
 
 
 def free_path(folder: Path, name: str) -> Path:

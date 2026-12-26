@@ -62,6 +62,16 @@ The footer shows the main keys of each screen. The mouse works too.
 | `ctrl+o` | Choose a file of this computer, in the form of a script |
 | `n` | Copy the items of another repository now, in the collection that does it |
 
+## Submissions that wait
+| Key | What it does |
+| --- | --- |
+| `space` | Mark the one under the cursor, or take its mark off |
+| `a` | Mark all of the page, or none |
+| `e` | What to do with the marked ones |
+| `d` | Save the list to a CSV file |
+| `f` | Search in them |
+| `x` | Take off every filter |
+
 ## Submissions
 | Key | What it does |
 | --- | --- |
