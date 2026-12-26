@@ -27,6 +27,7 @@ from depositing import Depositing
 from integrating import Integrating
 from managing import TOP
 from managing import Managing
+from queuing import Queue
 from running import Running
 
 from dspace_tui.app import DSpaceTui
@@ -93,6 +94,7 @@ class FakeDSpace:
     administering: Administering = field(default_factory=Administering)
     running: Running = field(default_factory=Running)
     integrating: Integrating = field(default_factory=Integrating)
+    queue: Queue = field(default_factory=Queue)
     # Lets a test see the app while the server is still thinking
     ready: threading.Event = field(default_factory=threading.Event)
 
@@ -100,6 +102,9 @@ class FakeDSpace:
         found = list(self.items)
         if query.get("configuration") == ["workspace"]:
             return self.page_of([*self.depositing.mine(), *found[:1]], query, [])
+        if query.get("configuration") == ["supervision"]:
+            waiting, facets = self.queue.search(query)
+            return self.page_of(waiting, query, facets)
         words = query.get("query")
         if words and ("relation." in words[0] or "search." in words[0]):
             found = [item for item in found if entities.matches(item, words[0])]
@@ -122,6 +127,8 @@ class FakeDSpace:
         """The filters and orders for a kind of item. The unknown ones have the ones for everything."""
         if query.get("configuration") == ["person"]:
             filters, orders = ["jobTitle"], ["score", "person.familyName", "dc.date.accessioned"]
+        elif query.get("configuration") == ["supervision"]:
+            filters, orders = ["namedresourcetype", "submitter"], ["score", "dc.title"]
         else:
             filters, orders = ["author", "subject", "dateIssued", "entityType"], ["score", "dc.title"]
         return {
@@ -245,7 +252,8 @@ def server() -> Iterator[FakeDSpace]:
                 self.answer(500, {**ERROR, "status": 500, "error": "Broken", "message": "It broke"})
             else:
                 what = (method, path, parse_qs(query), body)
-                parts = (fake.integrating, fake.running, fake.administering, fake.depositing, fake.managing)
+                fake.queue.acting_as = self.headers.get("X-On-Behalf-Of")
+                parts = (fake.queue, fake.integrating, fake.running, fake.administering, fake.depositing, fake.managing)
                 self.answer(*next(filter(None, (part.answer(*what) for part in parts)), (404, b"")))
 
         def do_GET(self):
@@ -262,7 +270,8 @@ def server() -> Iterator[FakeDSpace]:
             if path != "/server/api":
                 fake.ready.wait(5)
             status, body, *headers = (
-                fake.integrating.answer("GET", path, parse_qs(query), b"")
+                fake.queue.answer("GET", path, parse_qs(query), b"")
+                or fake.integrating.answer("GET", path, parse_qs(query), b"")
                 or fake.running.answer("GET", path, parse_qs(query), b"")
                 or fake.administering.answer("GET", path, parse_qs(query), b"")
                 or fake.depositing.answer("GET", path, parse_qs(query), b"")
@@ -412,7 +421,7 @@ def managed(server) -> Managing:
 def folder(tmp_path, monkeypatch):
     """Keeps the settings and the downloads of the tests away from the ones of the person."""
     monkeypatch.setattr("dspace_tui.settings.user_config_path", lambda *args, **kwargs: tmp_path / "config")
-    monkeypatch.setattr("dspace_tui.app.user_downloads_path", lambda: tmp_path)
+    monkeypatch.setattr("dspace_tui.item.user_downloads_path", lambda: tmp_path)
     return tmp_path
 
 

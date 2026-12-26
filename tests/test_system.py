@@ -51,7 +51,7 @@ async def test_who_is_no_administrator_sees_their_own(server, terminal, running)
 
 
 async def test_opens_a_process_and_downloads_its_file(server, terminal, running, tmp_path, monkeypatch):
-    monkeypatch.setattr("dspace_tui.app.user_downloads_path", lambda: tmp_path)
+    monkeypatch.setattr("dspace_tui.item.user_downloads_path", lambda: tmp_path)
     server.replies["/server/api/core/bitstreams/made/content"] = (200, b"id,title")
     async with terminal(server.url) as here:
         await open_section(here, "Processes")
@@ -72,7 +72,7 @@ async def test_follows_a_process_until_it_ends(server, terminal, running, monkey
         await until(here, lambda: "Recent submissions" in here.text)
         await here.app.log_in(lambda client: client.login(*WHO))
         await here.pilot.press("5")
-        here.app.screen.query_one("#sections").highlighted = 5
+        here.app.screen.query_one("#sections").highlighted = 6
         await until(here, lambda: "curate #3" in here.text)
         here.app.screen.query_one("#records").focus()
         await here.pilot.press("enter")

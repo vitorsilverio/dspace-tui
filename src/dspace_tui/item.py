@@ -11,6 +11,7 @@ from dspace import DSpaceBitstream
 from dspace import DSpaceObject
 from dspace import Identifier
 from dspace.content import CollectionAction
+from platformdirs import user_downloads_path
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal
@@ -410,6 +411,11 @@ def doi_text(identifier: Identifier) -> str:
     state = objects.readable(identifier.identifierStatus or "").lower()
     waits = f" ({state})" if state and state != "is registered" else ""
     return f"{objects.one_line(identifier.value).removeprefix('https://doi.org/').removeprefix('doi:')}{waits}"
+
+
+def downloads_folder() -> Path:
+    folder = user_downloads_path()
+    return folder if folder.is_dir() else Path.cwd()
 
 
 def free_path(folder: Path, name: str) -> Path:

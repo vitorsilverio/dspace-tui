@@ -8,8 +8,8 @@ from dspace import ClaimedTask
 from dspace import DSpaceBitstream
 from dspace import DSpaceObject
 from dspace import PoolTask
+from dspace import Submission
 from dspace import WorkflowAction
-from dspace import WorkflowItem
 from textual.app import ComposeResult
 from textual.containers import Horizontal
 from textual.containers import Vertical
@@ -56,8 +56,8 @@ class ReviewScreen(ItemScreen):
 
     AUTO_FOCUS = "#actions, #files"
 
-    def __init__(self, submission: WorkflowItem, task: PoolTask | ClaimedTask | None):
-        super().__init__(item_of(submission), tab="mine")
+    def __init__(self, submission: Submission, task: PoolTask | ClaimedTask | None, tab: str = "mine"):
+        super().__init__(item_of(submission), tab=tab)
         self.submission = submission
         self.review_task = task
         self.action: WorkflowAction | None = None

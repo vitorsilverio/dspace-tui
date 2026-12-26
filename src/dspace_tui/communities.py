@@ -33,6 +33,7 @@ from dspace_tui.motion import moves
 from dspace_tui.motion import spinner
 from dspace_tui.policies import PermissionsScreen
 from dspace_tui.statistics import StatisticsScreen
+from dspace_tui.waiting import WaitingScreen
 from dspace_tui.widgets import ResultList
 from dspace_tui.widgets import ServerScreen
 from dspace_tui.widgets import TopBar
@@ -47,6 +48,7 @@ MANAGE = {
     "metadata": "All its metadata…",
     "canManagePolicies": "Permissions…",
     "roles": "Roles: administrators, reviewers…",
+    "waiting": "What waits to enter it…",
     "harvest": "Copy items from another repository…",
     "canDelete": "Delete it…",
 }
@@ -267,6 +269,8 @@ class CommunitiesScreen(ServerScreen):
         may |= {"roles"} if obj and roles.roles_of(obj, self.may) else set()
         may |= {"harvest"} if obj and obj.type == "collection" and "administratorOf" in self.may else set()
         may |= {"top"} if self.is_administrator else set()
+        # The server only shows the submissions of the others to who administers all of it
+        may |= {"waiting"} if obj and self.is_administrator else set()
         choices = {name: label for name, label in MANAGE.items() if name in may}
         if obj and "administratorOf" in self.may:
             # Before the last one, which is to delete it
@@ -295,6 +299,8 @@ class CommunitiesScreen(ServerScreen):
                 self.app.push_screen(PermissionsScreen(obj, "communities"))
             case "roles":
                 self.app.push_screen(roles.RolesScreen(obj, "communities", self.may))
+            case "waiting":
+                self.app.push_screen(WaitingScreen("communities", scope=obj))
             case "harvest":
                 self.app.push_screen(HarvestScreen(obj, "communities"), lambda _: self.action_reload())
             case "canDelete":
