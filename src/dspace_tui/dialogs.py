@@ -1,0 +1,297 @@
+"""Small questions on top of a screen."""
+
+from collections.abc import Awaitable
+from collections.abc import Callable
+from collections.abc import Iterable
+from pathlib import Path
+
+from dspace import DSpaceObject
+from textual.app import ComposeResult
+from textual.binding import Binding
+from textual.containers import VerticalScroll
+from textual.content import Content
+from textual.screen import ModalScreen
+from textual.timer import Timer
+from textual.widgets import DirectoryTree
+from textual.widgets import Footer
+from textual.widgets import Input
+from textual.widgets import OptionList
+from textual.widgets import Static
+from textual.widgets import TextArea
+from textual.widgets.option_list import Option
+
+from dspace_tui.account import LoginScreen
+from dspace_tui.connection import LoginEnded
+from dspace_tui.connection import ServerProblem
+from dspace_tui.widgets import ServerList
+
+
+class Choice(ModalScreen[str | None]):
+    """One of a few options."""
+
+    BINDINGS = [Binding("escape", "dismiss(None)", "Back")]
+
+    def __init__(self, title: str, choices: dict[str, str], current: str | None = None):
+        super().__init__()
+        self.title_text = title
+        self.choices = choices
+        self.current = current
+
+    def compose(self) -> ComposeResult:
+        options = [
+            Option(Content(f"{'●' if value == self.current else ' '} {label}")) for value, label in self.choices.items()
+        ]
+        widget = OptionList(*options, classes="box")
+        widget.border_title = Content(self.title_text)
+        yield widget
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        self.dismiss(list(self.choices)[event.option_index])
+
+
+class Question(ModalScreen[bool]):
+    """Whether to do something that can't be undone."""
+
+    BINDINGS = [
+        Binding("escape", "dismiss(False)", "Back"),
+        Binding("pageup", "read(-1)", "Up", priority=True),
+        Binding("pagedown", "read(1)", "Down", priority=True),
+    ]
+
+    def __init__(self, title: str, text: str, yes: str, loses_something: bool = False):
+        super().__init__()
+        self.title_text = title
+        self.text = text
+        self.yes = yes
+        self.loses_something = loses_something
+
+    def compose(self) -> ComposeResult:
+        with VerticalScroll(classes="box dialog", can_focus=False) as dialog:
+            dialog.border_title = Content(self.title_text)
+            with VerticalScroll(id="text", can_focus=False):
+                yield Static(self.text, markup=False)
+            yield OptionList(Content(self.yes), "Cancel", classes="box")
+        yield Footer()
+
+    def on_mount(self) -> None:
+        # Pressing enter twice should not delete anything
+        self.query_one(OptionList).highlighted = 1 if self.loses_something else 0
+        self.query_one(OptionList).focus()
+        # Whether the text is longer than the window is only known after it is drawn
+        self.call_after_refresh(self.refresh_bindings)
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        return self.query_one("#text").max_scroll_y > 0 if action == "read" and self.query("#text") else True
+
+    def action_read(self, pages: int) -> None:
+        text = self.query_one("#text")
+        text.scroll_relative(y=pages * (text.size.height - 1), animate=False)
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        self.dismiss(event.option_index == 0)
+
+
+class Editor(ModalScreen[bool]):
+    """Something to write, which stays open until the server accepted it. The answer is whether it was saved."""
+
+    BINDINGS = [
+        Binding("escape", "leave", "Back"),
+        Binding("ctrl+s", "save", "Save", priority=True),
+    ]
+
+    def __init__(self, title: str, hint: str = ""):
+        super().__init__()
+        self.title_text = title
+        self.hint = hint
+        self.saving = False
+
+    def compose(self) -> ComposeResult:
+        with VerticalScroll(classes="box dialog", can_focus=False) as dialog:
+            dialog.border_title = Content(self.title_text)
+            hint = Static(self.hint, classes="note", markup=False)
+            hint.display = bool(self.hint)
+            yield hint
+            yield from self.compose_fields()
+            yield Static(classes="message", markup=False)
+        yield Footer()
+
+    def compose_fields(self) -> ComposeResult:
+        """What to fill in."""
+        yield from ()
+
+    @property
+    def changed(self) -> bool:
+        """Whether something would be lost by leaving."""
+        return False
+
+    def on_input_submitted(self) -> None:
+        # Textual calls this one also when a subclass has its own, so that one goes in submitted
+        self.submitted()
+
+    def submitted(self) -> None:
+        """What enter does in a field of one line."""
+        self.action_save()
+
+    def say(self, text: str, style: str = "$foreground 60%") -> None:
+        self.query_one(".message", Static).update(Content.styled(text, style))
+
+    def action_leave(self) -> None:
+        def leave(sure: bool | None) -> None:
+            if sure:
+                self.dismiss(False)
+
+        if self.changed:
+            self.app.push_screen(
+                Question("Leave", "What you wrote here is not saved.", "Leave without saving", True), leave
+            )
+        else:
+            self.dismiss(False)
+
+    def action_save(self) -> None:
+        # Twice the same request would do some things twice
+        if not self.saving:
+            self.run_worker(self._save(), group="save")
+
+    async def _save(self) -> None:
+        self.saving = True
+        self.say("Saving…")
+        try:
+            await self.save()
+        except LoginEnded:
+            # What is written here stays, so that nobody has to write it again
+            self.say("Your login ran out, so this is not saved yet. Log in and save it again.", "$text-warning")
+            self.app.push_screen(LoginScreen())
+        except (ServerProblem, ValueError) as problem:
+            self.say(str(problem), "$text-error")
+        else:
+            self.dismiss(True)
+        finally:
+            self.saving = False
+
+    async def save(self) -> None:
+        """Send it. A ValueError says what is wrong with what was written."""
+
+
+class Writing(Editor):
+    """A text to go with something."""
+
+    def __init__(self, title: str, hint: str, send: Callable[[str], Awaitable[None]], optional: bool = False):
+        super().__init__(title, hint)
+        self.send = send
+        self.optional = optional
+
+    def compose_fields(self) -> ComposeResult:
+        yield TextArea(classes="box")
+
+    @property
+    def changed(self) -> bool:
+        return bool(self.query_one(TextArea).text.strip())
+
+    async def save(self) -> None:
+        text = self.query_one(TextArea).text.strip()
+        if not text and not self.optional:
+            raise ValueError("Write something first.")
+        await self.send(text)
+
+
+class Finder(ModalScreen[DSpaceObject | None]):
+    """One of the objects that the server finds, for when there can be many."""
+
+    BINDINGS = [Binding("escape", "dismiss(None)", "Back")]
+    # Long enough to type a word without asking on the way
+    PAUSE = 0.3
+
+    def __init__(
+        self,
+        title: str,
+        placeholder: str,
+        find: Callable[[str], list[DSpaceObject]],
+        label: Callable[[DSpaceObject], Content],
+    ):
+        super().__init__()
+        self.title_text = title
+        self.placeholder = placeholder
+        self.find = find
+        self.label = label
+        self.found: list[DSpaceObject] = []
+        self.timer: Timer | None = None
+
+    def compose(self) -> ComposeResult:
+        with VerticalScroll(classes="box dialog", can_focus=False) as dialog:
+            dialog.border_title = self.title_text
+            yield Input(placeholder=self.placeholder, classes="box")
+            yield ServerList(classes="box")
+        yield Footer()
+
+    def on_mount(self) -> None:
+        self.load()
+
+    def load(self) -> None:
+        self.run_worker(self._load(), exclusive=True)
+
+    async def _load(self) -> None:
+        widget = self.query_one(ServerList)
+        if not self.found:
+            widget.say("Loading…")
+        try:
+            self.found = await self.app.ask(self.find, self.query_one(Input).value.strip())
+        except ServerProblem as problem:
+            self.found = []
+            widget.say(str(problem), "$text-error")
+            return
+        if not self.found:
+            widget.say("Nothing here with this name.")
+            return
+        widget.sentence = None
+        widget.set_options(self.label(obj) for obj in self.found)
+        widget.highlighted = 0
+
+    def on_input_changed(self) -> None:
+        if self.timer:
+            self.timer.stop()
+        self.timer = self.set_timer(self.PAUSE, self.load)
+
+    def on_input_submitted(self) -> None:
+        self.query_one(ServerList).focus()
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        if self.found:
+            self.dismiss(self.found[event.option_index])
+
+
+class FileTree(DirectoryTree):
+    """The folders of this computer, without what programs hide."""
+
+    def filter_paths(self, paths: Iterable[Path]) -> Iterable[Path]:
+        return [path for path in paths if not path.name.startswith(".")]
+
+
+class FileChooser(ModalScreen[Path | None]):
+    """A file of this computer."""
+
+    BINDINGS = [Binding("escape", "dismiss(None)", "Back")]
+
+    def compose(self) -> ComposeResult:
+        with VerticalScroll(classes="box dialog", can_focus=False) as dialog:
+            dialog.border_title = "Add a file"
+            yield Input(placeholder="Its path, or choose it below", classes="box")
+            yield FileTree(Path.home(), classes="box")
+            yield Static(classes="message", markup=False)
+        yield Footer()
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        if not event.value.strip():
+            return
+        path = Path(event.value.strip()).expanduser()
+        if path.is_dir():
+            tree = self.query_one(DirectoryTree)
+            tree.path = path
+            tree.focus()
+        elif path.is_file():
+            self.dismiss(path)
+        else:
+            message = Content.styled("There is no such file on this computer.", "$text-error")
+            self.query_one(".message", Static).update(message)
+
+    def on_directory_tree_file_selected(self, event: DirectoryTree.FileSelected) -> None:
+        self.dismiss(event.path)

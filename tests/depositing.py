@@ -1,0 +1,223 @@
+"""The submissions and reviews of the simulated server, with answers in the shape of the ones of a real DSpace 10."""
+
+import json
+import re
+from dataclasses import dataclass
+from dataclasses import field
+from typing import Any
+from urllib.parse import parse_qs
+
+
+def value(text: str, place: int = 0) -> dict:
+    return {"value": text, "language": None, "authority": None, "confidence": -1, "place": place}
+
+
+def form_field(label: str, *metadata: str, kind: str = "onebox", vocabulary: str | None = None, **properties) -> dict:
+    """The metadata can have a label, as in ``ISSN=dc.identifier.issn``."""
+    options = [name.rpartition("=") for name in metadata]
+    return {
+        "input": {"type": kind},
+        "label": label,
+        "mandatory": False,
+        "repeatable": False,
+        "hints": f"About the {label.lower()}.",
+        "selectableMetadata": [
+            {"metadata": name, "label": text or None, "controlledVocabulary": vocabulary, "closed": kind == "dropdown"}
+            for text, _, name in options
+        ],
+        "languageCodes": [],
+        **properties,
+    }
+
+
+FIELDS = [
+    form_field("Author", "dc.contributor.author", repeatable=True),
+    form_field("Title", "dc.title", mandatory=True),
+    form_field("Date of Issue", "dc.date.issued", kind="date"),
+    form_field("Identifiers", "ISSN=dc.identifier.issn", "ISBN=dc.identifier.isbn", repeatable=True),
+    form_field("Type", "dc.type", kind="dropdown", vocabulary="types", repeatable=True),
+    form_field("Language", "dc.language.iso", kind="dropdown", vocabulary="types"),
+    form_field("Subject", "dc.subject", kind="tag", vocabulary="subjects", repeatable=True),
+    form_field("Abstract", "dc.description.abstract", kind="textarea"),
+    form_field("Edition", "dc.description.version", typeBind=["Book"]),
+    form_field("Project", selectableRelationship={"relationshipType": "isProjectOfPublication"}),
+]
+STEPS = [
+    ("collection", "collection", None, None),
+    ("describe", "submission-form", None, None),
+    ("access", "accessCondition", None, None),
+    ("upload", "upload", None, None),
+    ("license", "license", "SUBMISSION", {"main": None, "other": "READONLY"}),
+    ("cc", "cclicense", None, None),
+]
+CONDITIONS = [
+    {"name": "openaccess", "hasStartDate": False, "hasEndDate": False},
+    {"name": "embargo", "hasStartDate": True, "hasEndDate": False, "maxStartDate": "2030-12-31"},
+]
+
+
+@dataclass
+class Depositing:
+    """What is not in the repository yet. Everything belongs to the only user of the server."""
+
+    url: str = ""
+    # By the type and the id
+    submissions: dict[tuple[str, int], dict] = field(default_factory=dict)
+    # The submission in the review of each task, by the type and the id
+    tasks: dict[tuple[str, int], int] = field(default_factory=dict)
+    options: list[str] = field(
+        default_factory=lambda: ["submit_approve", "submit_reject", "submit_edit_metadata", "return_to_pool"]
+    )
+    info: dict = field(default_factory=dict)
+    history: list[str] = field(default_factory=list)
+    has_review: bool = True
+    # What the reviewer sent
+    decisions: list[dict[str, list[str]]] = field(default_factory=list)
+
+    def add(self, number: int, kind: str = "workspaceitem", **metadata: str) -> dict:
+        """A submission. ``dc_title`` is its title."""
+        content = {name.replace("_", "."): [value(text)] for name, text in metadata.items()}
+        ready = kind == "workflowitem"
+        self.submissions[kind, number] = {
+            "id": number,
+            "type": kind,
+            "sections": {
+                "collection": "collection-1",
+                "describe": content,
+                "access": {"discoverable": True, "accessConditions": []},
+                "upload": {"primary": None, "files": [self.a_file("thesis.pdf")] if ready else []},
+                "license": {"url": None, "acceptanceDate": None, "granted": ready},
+            },
+            "_links": {},
+            "_embedded": {"submissionDefinition": {"id": "traditional", "name": "traditional"}},
+        }
+        return self.submissions[kind, number]
+
+    def add_review(self, number: int, title: str, taken: bool = False) -> None:
+        self.add(number, "workflowitem", dc_title=title)
+        self.tasks["claimedtask" if taken else "pooltask", number] = number
+
+    @staticmethod
+    def a_file(name: str) -> dict:
+        return {"uuid": f"file-{name}", "metadata": {"dc.title": [value(name)]}, "accessConditions": [], "sizeBytes": 9}
+
+    def with_errors(self, submission: dict) -> dict:
+        sections, missing = submission["sections"], []
+        if not sections["describe"].get("dc.title"):
+            missing.append(("error.validation.required", "/sections/describe/dc.title"))
+        if not sections["upload"]["files"]:
+            missing.append(("error.validation.filerequired", "/sections/upload"))
+        if not sections["license"]["granted"]:
+            missing.append(("error.validation.license.required", "/sections/license"))
+        return {**submission, "errors": [{"message": message, "paths": [path]} for message, path in missing]}
+
+    def mine(self) -> list[dict]:
+        """What the search for the submissions of the user finds."""
+        return [self.with_errors(submission) for submission in self.submissions.values()]
+
+    def answer(self, method: str, path: str, query: dict[str, list[str]], body: bytes) -> tuple[int, Any] | None:
+        """What a request to change or read these answers, or None when it is about something else."""
+        path = path.removeprefix("/server/api/")
+        if found := re.fullmatch(r"\w+/(workspaceitem|workflowitem)s/(\d+)(/\w+)?", path):
+            kind, number, part = found[1], int(found[2]), found[3]
+            if submission := self.submissions.get((kind, number)):
+                return self.change(method, submission, part, body)
+            return 404, b""
+        if found := re.fullmatch(r"workflow/(\w+)s/(\d+)(/\w+)?", path):
+            return self.review(method, (found[1], int(found[2])), found[3], body)
+        match method, path:
+            case "POST", "submission/workspaceitems":
+                return 201, self.with_errors(self.add(100))
+            case "POST", "workflow/workflowitems":
+                number = int(body.decode().rstrip("/").rpartition("/")[2])
+                submission = self.submissions.pop(("workspaceitem", number))
+                if not self.has_review:
+                    return 201, b""
+                sent = self.submissions["workflowitem", number] = {**submission, "type": "workflowitem"}
+                return 201, sent
+            case "POST", "workflow/claimedtasks":
+                number = int(body.decode().rstrip("/").rpartition("/")[2])
+                self.tasks["claimedtask", number] = self.tasks.pop(("pooltask", number))
+                return 201, {"id": number, "type": "claimedtask"}
+            case "GET", "workflow/pooltasks/search/findByUser" | "workflow/claimedtasks/search/findByUser":
+                kind = path.split("/")[1][:-1]
+                tasks = [{"id": number, "type": kind} for name, number in self.tasks if name == kind]
+                size, page = int(query["size"][0]), int(query.get("page", ["0"])[0])
+                total = {
+                    "number": page,
+                    "size": size,
+                    "totalPages": -(-len(tasks) // size),
+                    "totalElements": len(tasks),
+                }
+                shown = tasks[page * size : (page + 1) * size]
+                return 200, {"_embedded": {f"{kind}s": shown}, "_links": {}, "page": total}
+            case "GET", "config/submissiondefinitions/traditional":
+                steps = [
+                    {"id": name, "sectionType": kind, "mandatory": True, "scope": scope, "visibility": visibility}
+                    for name, kind, scope, visibility in STEPS
+                ]
+                embedded = {"sections": {"_embedded": {"sections": steps}}}
+                return 200, {"id": "traditional", "name": "traditional", "isDefault": True, "_embedded": embedded}
+            case "GET", "config/submissionforms/describe":
+                return 200, {"id": "describe", "name": "describe", "rows": [{"fields": [one]} for one in FIELDS]}
+            case "GET", "config/submissionuploads/upload":
+                return 200, {"id": "upload", "name": "upload", "accessConditionOptions": CONDITIONS}
+            case "GET", "config/submissionuploads/upload/metadata":
+                fields = [form_field("Title", "dc.title"), form_field("Description", "dc.description")]
+                return 200, {"id": "file", "name": "file", "rows": [{"fields": fields}]}
+            case "GET", "config/submissionaccessoptions/access":
+                return 200, {"id": "access", "canChangeDiscoverable": True, "accessConditionOptions": CONDITIONS}
+            case "GET", "core/collections/collection-1/license":
+                return 200, {
+                    "custom": False,
+                    "text": "\n".join(f"Line {number} of the license" for number in range(1, 60)),
+                }
+        return None
+
+    def change(self, method: str, submission: dict, part: str | None, body: bytes) -> tuple[int, Any]:
+        sections = submission["sections"]
+        if part == "/item":
+            metadata = {**sections["describe"]}
+            if self.history:
+                metadata["dc.description.provenance"] = [value(text) for text in self.history]
+            item = {"id": "item-25", "uuid": "item-25", "type": "item", "metadata": metadata, "handle": None}
+            return 200, {**item, "inArchive": False, "discoverable": True, "withdrawn": False}
+        if part == "/collection":
+            name = {"dc.title": [value("Physics papers")]}
+            return 200, {"uuid": "collection-1", "type": "collection", "metadata": name, "archivedItemsCount": 2}
+        if method == "DELETE":
+            del self.submissions[submission["type"], submission["id"]]
+            return 204, b""
+        if method == "POST":
+            name = re.search(rb'filename="([^"]+)"', body)[1].decode()
+            sections["upload"]["files"].append(self.a_file(name))
+        if method == "PATCH":
+            for patch in json.loads(body):
+                self.patch(sections, patch["path"].split("/")[2:], patch["op"], patch.get("value"))
+        return 200, self.with_errors(submission)
+
+    @staticmethod
+    def patch(sections: dict, path: list[str], operation: str, new: Any) -> None:
+        *way, last = path
+        target: Any = sections
+        for name in way:
+            target = target[int(name)] if isinstance(target, list) else target[name]
+        if operation == "remove":
+            del target[int(last) if isinstance(target, list) else last]
+        else:
+            target[last] = new
+
+    def review(self, method: str, task: tuple[str, int], part: str | None, body: bytes) -> tuple[int, Any]:
+        if task not in self.tasks:
+            return 404, b""
+        if part == "/workflowitem":
+            return 200, self.with_errors(self.submissions["workflowitem", self.tasks[task]])
+        if part == "/action":
+            action = {"id": "action", "options": self.options, "advanced": bool(self.info)}
+            return 200, {**action, "advancedInfo": [self.info] if self.info else None}
+        number = self.tasks.pop(task)
+        if method == "DELETE":
+            self.tasks["pooltask", number] = number
+        else:
+            self.decisions.append(parse_qs(body.decode()))
+        return 204, b""

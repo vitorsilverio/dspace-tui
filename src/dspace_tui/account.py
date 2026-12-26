@@ -105,6 +105,7 @@ class LoginScreen(ModalScreen[None]):
             self.say(str(problem), "$text-error")
         else:
             self.dismiss()
+            self.app.run_worker(self.app.settle())
 
 
 class AccountScreen(ModalScreen[None]):
@@ -148,6 +149,7 @@ class AccountScreen(ModalScreen[None]):
             self.query_one(".message", Static).update(Content.styled(str(problem), "$text-error"))
         else:
             self.dismiss()
+            self.app.run_worker(self.app.settle())
 
 
 def is_safe(address: str) -> bool:

@@ -27,18 +27,28 @@ app asks for one and shows the servers that you used before.
   one.
 - **Your account:** press `l` to log in with a password, LDAP, or in the browser through Shibboleth, OpenID Connect, ORCID or
   SAML. You then see what your groups may see, and what you may do in the site.
+- **My DSpace:** after the login, your submissions, whether they are not sent, in review or in the repository, and the
+  reviews that you can do. Press `a` to start a submission. The form has the fields that the collection asks for, and saves
+  each one as you go.
+- **Reviews:** take one, look at the item and its files, and approve it, send it back with a reason, edit it, rate it or
+  choose the reviewer. It depends on what the step of the workflow lets you do.
 - **Items:** what they are about, all their metadata, and their files, to download.
 
 ![The search, with its filters and a preview](https://raw.githubusercontent.com/vitorsilverio/dspace-tui/main/docs/search.png)
 
+![A submission, with what is still missing](https://raw.githubusercontent.com/vitorsilverio/dspace-tui/main/docs/submission.png)
+
 | Key | What it does |
 | --- | --- |
-| `1` `2` `3` | Home, search and communities |
+| `1` `2` `3` `4` | Home, search, communities and My DSpace |
 | `/` | Type a search |
 | `enter` | Open what is under the cursor |
 | `n` `p` | Next and previous page |
 | `tab` | Go to the next box |
 | `escape` | Go back |
+| `a` | Start a submission, in My DSpace |
+| `u` | Add a file to a submission |
+| `ctrl+s` | Save what you write, or send the submission |
 | `l` | Log in, or see your account and log out |
 | `c` | Change the server |
 | `ctrl+p` | Themes and everything else |

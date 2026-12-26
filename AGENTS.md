@@ -38,6 +38,7 @@ quick to use as bpytop. Follow these rules whether you are a person or a coding 
 | Demo | `poetry run pytest -m demo` | That it opens real content on [demo.dspace.org](https://demo.dspace.org) |
 | Server | `poetry run pytest -m server` | Everything on a disposable DSpace in Docker. The README says how to start it |
 
+- `tests/depositing.py` is the part of the simulated server for submissions and reviews.
 - Test through the interface, with the keys that a person presses. See `run_test` in Textual.
 - The simulated server only knows what we told it. Copy its answers from a real one, and don't call something done until it
   ran on a real one.
@@ -58,6 +59,10 @@ quick to use as bpytop. Follow these rules whether you are a person or a coding 
 - `src/dspace_tui/settings.py`: what is kept on the disk.
 - `src/dspace_tui/widgets.py`: what the screens share. `ServerScreen` is the base of the screens that show a server, and its
   `fill` asks the server for the content of a widget, with the loading sign and the error.
+- `src/dspace_tui/dialogs.py`: the windows on top of a screen. `Editor` stays open until the server accepted what was
+  written, so that a refusal or a login that ran out loses nothing. `Question` comes before what can't be undone.
+- `src/dspace_tui/mine.py`, `submission.py`, `fields.py` and `review.py`: the submissions and reviews of who is logged in, the
+  form, the ways to fill in each kind of field, and the decision of the reviewer.
 - `src/dspace_tui/servers.py`, `home.py`, `search.py`, `communities.py` and `item.py`: one for each screen. `details.py` is
   the text about an item that some of them show.
 - `src/dspace_tui/styles.tcss`: the looks.

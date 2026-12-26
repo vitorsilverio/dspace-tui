@@ -1,0 +1,289 @@
+"""What waits for the person who is logged in: their submissions, and the reviews that they can do."""
+
+from collections.abc import Callable
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from dspace import ClaimedTask
+from dspace import DSpaceClient
+from dspace import DSpaceCollection
+from dspace import DSpaceObject
+from dspace import PoolTask
+from dspace import Submission
+from dspace import WorkspaceItem
+from dspace.content import CollectionAction
+from textual.app import ComposeResult
+from textual.binding import Binding
+from textual.containers import Horizontal
+from textual.containers import Vertical
+from textual.content import Content
+from textual.widgets import Footer
+
+from dspace_tui import objects
+from dspace_tui.connection import ServerProblem
+from dspace_tui.connection import together
+from dspace_tui.details import Details
+from dspace_tui.dialogs import Finder
+from dspace_tui.dialogs import Question
+from dspace_tui.review import ReviewScreen
+from dspace_tui.session import Session
+from dspace_tui.submission import SubmissionScreen
+from dspace_tui.submission import item_of
+from dspace_tui.widgets import QUIET
+from dspace_tui.widgets import ResultList
+from dspace_tui.widgets import ServerScreen
+from dspace_tui.widgets import TopBar
+
+
+@dataclass(frozen=True)
+class Entry:
+    """A submission or a review, with what is shown of its item."""
+
+    item: DSpaceObject
+    status: str
+    color: str
+    submission: Submission | None = None
+    task: PoolTask | ClaimedTask | None = None
+
+
+class EntryList(ResultList):
+    """Submissions or reviews, two lines each."""
+
+    def two_lines(self, item: Entry, width: int) -> Content:
+        title = Content.styled(objects.title(item.item), "bold").truncate(width, ellipsis=True)
+        about = "; ".join(objects.authors(item.item))
+        second = Content.assemble((item.status, item.color), (f"  {about}", "$foreground 60%"))
+        return Content.assemble(title, "\n", second.truncate(width, ellipsis=True))
+
+
+class MyDSpaceScreen(ServerScreen):
+    """The submissions of the person and the reviews that they can do."""
+
+    AUTO_FOCUS = "#submissions"
+    BINDINGS = [
+        Binding("a", "add", "New submission"),
+        Binding("delete,backspace", "delete", "Delete", key_display="del"),
+        *QUIET,
+    ]
+    # Each one is another request
+    SIZE = 10
+
+    def compose(self) -> ComposeResult:
+        yield TopBar("mine")
+        with Horizontal():
+            with Vertical(id="waiting"):
+                yield EntryList(id="submissions", classes="box")
+                yield EntryList(id="reviews", classes="box")
+            yield Details(id="preview", classes="box")
+        yield Footer()
+
+    def on_mount(self) -> None:
+        self.query_one("#submissions").border_title = "Your submissions"
+        self.query_one("#reviews").border_title = "Reviews"
+        self.query_one("#preview").border_title = "Item"
+        self.action_reload()
+
+    def show_session(self, session: Session | None) -> None:
+        super().show_session(session)
+        self.refresh_bindings()
+
+    @property
+    def can_submit(self) -> bool:
+        return self.app.session is not None and "canSubmit" in self.app.session.may
+
+    @property
+    def highlighted(self) -> Entry | None:
+        """The submission or review with the cursor."""
+        widget = self.focused
+        if isinstance(widget, EntryList) and widget.items and widget.highlighted is not None:
+            return widget.items[widget.highlighted]
+        return None
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action == "add":
+            return self.can_submit
+        if action == "delete":
+            entry = self.highlighted
+            return entry is not None and entry.submission is not None and entry.submission.type == "workspaceitem"
+        return True
+
+    def action_reload(self) -> None:
+        for widget_id, load in (("submissions", self.load_submissions), ("reviews", self.load_reviews)):
+            widget = self.query_one(f"#{widget_id}", EntryList)
+            if self.app.session is None:
+                widget.say("Press l to log in and see yours.")
+            else:
+                self.start(load(widget.page), widget_id)
+
+    async def load_submissions(self, page: int = 0) -> None:
+        widget = self.query_one("#submissions", EntryList)
+        empty = "You have no submissions yet. Press a to start one." if self.can_submit else "You have no submissions."
+        total = await self.load(widget, find_submissions, submission_entry, page, empty)
+        if total is not None:
+            widget.display = self.can_submit or total > 0
+            self.choose_focus()
+
+    async def load_reviews(self, page: int = 0) -> None:
+        widget = self.query_one("#reviews", EntryList)
+        await self.load(widget, find_reviews, review_entry, page, "No reviews wait for you.")
+        self.choose_focus()
+
+    def choose_focus(self) -> None:
+        """Start in the reviews when only they have something."""
+        submissions, reviews = self.query_one("#submissions", EntryList), self.query_one("#reviews", EntryList)
+        nobody = self.focused in (None, submissions)
+        if nobody and not submissions.loading and not submissions.items and (reviews.items or not submissions.display):
+            reviews.focus()
+
+    async def load(
+        self,
+        widget: EntryList,
+        find_page: Callable[[DSpaceClient, str, int, int], tuple[Sequence[Any], int]],
+        read: Callable[[DSpaceClient, Any], Entry],
+        page: int,
+        empty: str,
+    ) -> int | None:
+        client, user = self.client, self.app.session.user
+
+        def find() -> tuple[list[Entry], int]:
+            found, total = find_page(client, user, page, self.SIZE)
+            entries = together(lambda one: read(client, one), found)
+            problems = [entry for entry in entries if isinstance(entry, Exception)]
+            if problems and len(problems) == len(entries):
+                raise problems[0]
+            # One that was finished just now by somebody else is not a reason to show none
+            return [entry for entry in entries if isinstance(entry, Entry)], total
+
+        highlighted = widget.highlighted
+        answer = await self.fill(widget, find)
+        if answer is None:
+            return None
+        entries, total = answer
+        if not entries and page:
+            # The last one of the last page is gone
+            return await self.load(widget, find_page, read, page - 1, empty)
+        widget.show(entries, page, self.SIZE, total, empty)
+        if entries:
+            widget.highlighted = min(highlighted or 0, len(entries) - 1)
+        return total
+
+    def on_result_list_page_turned(self, event: ResultList.PageTurned) -> None:
+        load = self.load_submissions if self.focused.id == "submissions" else self.load_reviews
+        self.start(load(event.page), self.focused.id)
+
+    def on_result_list_item_highlighted(self, event: ResultList.ItemHighlighted) -> None:
+        self.show_preview()
+
+    def on_descendant_focus(self) -> None:
+        self.show_preview()
+
+    def show_preview(self) -> None:
+        entry = self.highlighted
+        self.query_one("#preview", Details).show(entry.item if entry else None)
+        self.refresh_bindings()
+
+    def on_result_list_item_chosen(self, event: ResultList.ItemChosen) -> None:
+        self.open(event.item)
+
+    def open(self, entry: Entry) -> None:
+        if entry.submission is None:
+            self.app.open_item(entry.item)
+        elif entry.submission.type == "workspaceitem":
+            self.app.push_screen(SubmissionScreen(entry.submission), self.come_back)
+        else:
+            self.app.push_screen(ReviewScreen(entry.submission, entry.task), self.come_back)
+
+    def come_back(self, _: None) -> None:
+        """What was open may have changed something here."""
+        self.action_reload()
+
+    def action_add(self) -> None:
+        def create(collection: DSpaceCollection | None) -> None:
+            if collection:
+                self.start(self.create(collection), "create")
+
+        def find(text: str) -> list[DSpaceObject]:
+            # Only the collections where the person may submit
+            page = self.client.find_authorized_collections(CollectionAction.SUBMIT, query=text or None, size=50)
+            return page.objects
+
+        def label(collection: DSpaceObject) -> Content:
+            kind = objects.first(collection, "dspace.entity.type")
+            return Content.assemble(objects.title(collection), (f"  {kind}", "$foreground 60%"))
+
+        self.app.push_screen(Finder("Submit to", "Type to find a collection", find, label), create)
+
+    async def create(self, collection: DSpaceCollection) -> None:
+        try:
+            submission = await self.app.ask(self.client.create_submission, collection)
+        except ServerProblem as problem:
+            self.notify(str(problem), title="Not started", severity="error", markup=False)
+        else:
+            self.app.push_screen(SubmissionScreen(submission), self.come_back)
+
+    def action_delete(self) -> None:
+        entry = self.highlighted
+
+        def delete(sure: bool | None) -> None:
+            if sure:
+                self.start(self.delete(entry), "delete")
+
+        text = f"{objects.title(entry.item)}\n\nIts files are deleted too, and there is no way to get them back."
+        self.app.push_screen(Question("Delete this submission", text, "Delete it", loses_something=True), delete)
+
+    async def delete(self, entry: Entry) -> None:
+        try:
+            await self.app.ask(self.client.delete_submission, entry.submission)
+        except ServerProblem as problem:
+            self.notify(str(problem), title="Not deleted", severity="error", markup=False)
+        self.start(self.load_submissions(self.query_one("#submissions", EntryList).page), "submissions")
+
+
+def find_submissions(
+    client: DSpaceClient, user: str, page: int, size: int
+) -> tuple[Sequence[DSpaceObject | WorkspaceItem], int]:
+    """The submissions of a user that are not finished, in the review and in the repository, as in the web interface."""
+    try:
+        found = client.search(configuration="workspace", page=page, size=size)
+    except ValueError:
+        # The index of the server can still have one that is gone, and then dspace-client 0.6 can't read the answer
+        found = client.get_eperson_submissions(user, page=page, size=size)
+        return found.objects, found.page.totalElements
+    return [hit.object for hit in found.hits], found.page.totalElements
+
+
+def find_reviews(client: DSpaceClient, user: str, page: int, size: int) -> tuple[Sequence[PoolTask | ClaimedTask], int]:
+    """The reviews that a user took, and then the ones that they can take."""
+    claimed = list(client.iterate(client.get_claimed_tasks(user, size=100)))
+    start = page * size - len(claimed)
+    # The pages of the server start somewhere else, because of the ones that were taken
+    first = client.get_pool_tasks(user, page=max(start, 0) // size, size=size)
+    pool = first.objects
+    if start % size and start > 0 and first.page.number + 1 < first.page.totalPages:
+        pool = [*pool, *client.get_pool_tasks(user, page=first.page.number + 1, size=size).objects]
+    shown = claimed[page * size :] + pool[max(start, 0) % size :]
+    return shown[:size], len(claimed) + first.page.totalElements
+
+
+def submission_entry(client: DSpaceClient, found: DSpaceObject | WorkspaceItem) -> Entry:
+    """A submission of the person, in any of its three states."""
+    if found.type == "item":
+        return Entry(found, "✓ In the repository", "$text-success")
+    if found.type == "workflowitem":
+        submission = client.get_workflow_item(found.id)
+        return Entry(item_of(submission), "◔ In review", "$text-secondary", submission)
+    submission = client.get_submission(found.id)
+    missing = sum(len(error.paths) or 1 for error in submission.errors)
+    status = f"○ Not sent, {missing} missing" if missing else "○ Ready to send"
+    return Entry(item_of(submission), status, "$text-warning", submission)
+
+
+def review_entry(client: DSpaceClient, task: PoolTask | ClaimedTask) -> Entry:
+    """A review that the person took or can take."""
+    if isinstance(task, ClaimedTask):
+        status, color = "● You are reviewing it", "$text-warning"
+    else:
+        status, color = "○ Waits for someone", "$text-secondary"
+    submission = client.get_task_workflow_item(task)
+    return Entry(item_of(submission), status, color, submission, task)

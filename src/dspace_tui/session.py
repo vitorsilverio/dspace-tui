@@ -22,6 +22,7 @@ PERMISSIONS = {
 class Session:
     """A login."""
 
+    user: str
     name: str
     email: str
     groups: tuple[str, ...]
@@ -36,6 +37,7 @@ def read_session(client: DSpaceClient) -> Session | None:
         return None
     site = client.get_sites().objects[0]
     return Session(
+        user=user.uuid,
         name=objects.one_line(user.name) or objects.one_line(user.email),
         email=objects.one_line(user.email),
         groups=tuple(
