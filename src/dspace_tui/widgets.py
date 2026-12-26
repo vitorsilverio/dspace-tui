@@ -327,8 +327,11 @@ class ResultList(ServerList):
     def two_lines(self, item: DSpaceObject, width: int) -> Content:
         date = self.date(item)
         name = Content.styled(objects.title(item), "bold").truncate(width - len(date) - 1, ellipsis=True, pad=True)
-        about = " · ".join(part for part in ("; ".join(objects.authors(item)), objects.first(item, "dc.type")) if part)
-        second = Content.styled(about or "No author", "$foreground 60%").truncate(width, ellipsis=True)
+        kind = objects.kind_name(objects.kind(item))
+        facts = "; ".join(objects.authors(item)), objects.first(item, "dc.type", "person.jobTitle")
+        about = " · ".join(fact for fact in facts if fact) or ("" if kind else "No author")
+        second = Content.assemble((kind, "$text-accent"), "  " if kind and about else "", (about, "$foreground 60%"))
+        second = second.truncate(width, ellipsis=True)
         return Content.assemble(name, " ", (date, "$text-secondary"), "\n", second)
 
     def on_option_list_option_highlighted(self, event: OptionList.OptionHighlighted) -> None:

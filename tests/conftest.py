@@ -19,6 +19,7 @@ from urllib.parse import parse_qs
 from urllib.parse import quote
 from urllib.parse import urlsplit
 
+import entities
 import jwt
 import pytest
 from administering import Administering
@@ -99,7 +100,10 @@ class FakeDSpace:
         found = list(self.items)
         if query.get("configuration") == ["workspace"]:
             return self.page_of([*self.depositing.mine(), *found[:1]], query, [])
-        if words := query.get("query"):
+        words = query.get("query")
+        if words and ("relation." in words[0] or "search." in words[0]):
+            found = [item for item in found if entities.matches(item, words[0])]
+        elif words:
             found = [item for item in found if words[0].lower() in item["name"].lower()]
         if scope := query.get("scope"):
             found = [item for item in found if item["uuid"] in self.inside.get(scope[0], [])]
@@ -107,8 +111,23 @@ class FakeDSpace:
             found = [item for item in found if value.removesuffix(",equals") in self.authors(item)]
         name, order = query.get("sort", ["dc.title,asc"])[0].split(",")
         if name != "score":
-            found.sort(key=lambda item: item["metadata"][name][0]["value"], reverse=order.lower() == "desc")
+            found.sort(
+                key=lambda item: item["metadata"].get(name, [{"value": ""}])[0]["value"],
+                reverse=order.lower() == "desc",
+            )
         return self.page_of(found, query, self.facets(found))
+
+    @staticmethod
+    def configuration(query: dict[str, list[str]]) -> dict:
+        """The filters and orders for a kind of item. The unknown ones have the ones for everything."""
+        if query.get("configuration") == ["person"]:
+            filters, orders = ["jobTitle"], ["score", "person.familyName", "dc.date.accessioned"]
+        else:
+            filters, orders = ["author", "subject", "dateIssued", "entityType"], ["score", "dc.title"]
+        return {
+            "filters": [{"filter": name, "operators": []} for name in filters],
+            "sortOptions": [{"name": name, "sortOrder": "desc" if name == "score" else "asc"} for name in orders],
+        }
 
     @staticmethod
     def page_of(found: list[dict], query: dict[str, list[str]], facets: list[dict]) -> dict:
@@ -127,8 +146,13 @@ class FakeDSpace:
 
     def facets(self, items: list[dict]) -> list[dict]:
         authors = Counter(author for item in items for author in self.authors(item))
-        decades = Counter(f"{item['metadata']['dc.date.issued'][0]['value'][:3]}0" for item in items)
+        metadata = [item["metadata"] for item in items]
+        dates = [some["dc.date.issued"][0]["value"] for some in metadata if "dc.date.issued" in some]
+        decades = Counter(f"{date[:3]}0" for date in dates)
+        kinds = Counter(item["entityType"] for item in items if item["entityType"])
+        found = {kind: (count, f"{kind},equals") for kind, count in kinds.most_common()}
         return [
+            *([self.facet("entityType", found)] if found else []),
             self.facet("author", {name: (count, f"{name},equals") for name, count in authors.most_common()}, more=True),
             self.facet(
                 "dateIssued",
@@ -291,13 +315,7 @@ def server() -> Iterator[FakeDSpace]:
             200,
             lambda query: fake.facet("author", {f"Author {n}": (1, f"Author {n},equals") for n in range(30)}),
         ),
-        f"{discover}/search": (
-            200,
-            {
-                "filters": [],
-                "sortOptions": [{"name": "score", "sortOrder": "desc"}, {"name": "dc.title", "sortOrder": "asc"}],
-            },
-        ),
+        f"{discover}/search": (200, fake.configuration),
         f"{core}/communities": (200, a_list("communities", [community, empty])),
         f"{core}/communities/search/top": (200, a_list("communities", [community, empty])),
         f"{core}/communities/community-1/subcommunities": (200, a_list("subcommunities", [])),
@@ -437,6 +455,17 @@ class Terminal:
         lines = [str(widget.get_option_at_index(index).prompt) for index in range(widget.option_count)]
         widget.highlighted = next(index for index, line in enumerate(lines) if text in line)
         await self.settle()
+
+    async def click_on(self, text: str) -> None:
+        """Click on the first place of the metadata that has a text."""
+        details = self.app.screen.query_one("#item")
+        for y, strip in enumerate(self.app.screen._compositor.render_strips()):
+            x = strip.text.find(text)
+            if x >= 0 and details.region.contains(x, y):
+                await self.pilot.click(offset=(x + 1, y))
+                await self.settle()
+                return
+        raise AssertionError(f"{text} is not in the metadata")
 
     @property
     def text(self) -> str:

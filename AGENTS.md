@@ -89,6 +89,7 @@ quick to use as bpytop. Follow these rules whether you are a person or a coding 
 - `src/dspace_tui/rows.py`: the list of names with their values that these screens and the submission form have.
 - `src/dspace_tui/servers.py`, `home.py`, `search.py`, `communities.py` and `item.py`: one for each screen. `details.py` is
   the text about an item that some of them show.
+- `src/dspace_tui/entities.py`: the kinds of items, what is related to an item and where the values from other items lead.
 - `src/dspace_tui/images.py`: the thumbnails, with the optional extra `images`. Without it, nothing else may change.
 - `src/dspace_tui/styles.tcss`: the looks.
 

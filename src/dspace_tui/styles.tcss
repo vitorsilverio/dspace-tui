@@ -54,7 +54,9 @@ Input.box:focus { background-tint: $background 0%; }
 /* Search and items */
 #results { width: 3fr; }
 #preview { width: 2fr; }
-#item { width: 1fr; }
+#main { width: 1fr; }
+#item { height: 1fr; }
+#related { display: none; height: auto; max-height: 50%; }
 #files { height: 1fr; }
 #thumbnail {
     height: auto;

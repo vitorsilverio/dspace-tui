@@ -2,7 +2,9 @@
 
 from dspace import DSpaceObject
 from dspace import Facet
+from dspace import SearchConfiguration
 from dspace import SearchFilter
+from dspace import SearchResults
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal
@@ -14,17 +16,28 @@ from dspace_tui import objects
 from dspace_tui.connection import ServerProblem
 from dspace_tui.details import Details
 from dspace_tui.dialogs import Choice
+from dspace_tui.entities import NEWEST
+from dspace_tui.entities import Group
 from dspace_tui.widgets import FacetList
 from dspace_tui.widgets import ResultList
 from dspace_tui.widgets import ServerScreen
 from dspace_tui.widgets import TopBar
 
 EMPTY = "Nothing found. Try other words or fewer filters."
+# The facet with the kinds
+KIND = "entityType"
 SORTS = {
     "score": "Most relevant",
     "dc.title": "Title",
     "dc.date.issued": "Date issued",
     "dc.date.accessioned": "Date added",
+    "person.familyName": "Last name",
+    "person.givenName": "First name",
+    "person.birthDate": "Date of birth",
+    "organization.legalName": "Name",
+    "organization.foundingDate": "Founding date",
+    "organization.address.addressCountry": "Country",
+    "organization.address.addressLocality": "City",
 }
 
 
@@ -43,13 +56,21 @@ class SearchScreen(ServerScreen):
 
     def __init__(self):
         super().__init__()
+        self.tab = "search"
+        self.heading = "Items"
+        # What every search here has, besides the words
+        self.within = ""
+        # The kind of item, such as Person, and the filters and orders that the repository has for it
+        self.kind = ""
+        self.configuration: str | None = None
+        self.configurations: dict[str, SearchConfiguration] = {}
         self.scope: DSpaceObject | None = None
         self.filters: list[tuple[SearchFilter, str]] = []
         self.sort: str | None = None
         self.facets: list[Facet] = []
 
     def compose(self) -> ComposeResult:
-        yield TopBar("search")
+        yield TopBar(self.tab)
         yield Input(placeholder="Search by title, author, subject or any word", id="query", classes="box")
         with Horizontal():
             yield FacetList(id="filters", classes="box side")
@@ -60,7 +81,7 @@ class SearchScreen(ServerScreen):
     def on_mount(self) -> None:
         self.query_one("#query").border_title = "Search"
         self.query_one("#filters").border_title = "Narrow by"
-        self.query_one("#results").border_title = "Items"
+        self.query_one("#results").border_title = self.heading
         self.query_one("#preview").border_title = "Item"
         self.action_reload()
 
@@ -72,7 +93,7 @@ class SearchScreen(ServerScreen):
         results = self.query_one("#results", ResultList)
         filters = self.query_one("#filters", FacetList)
         self.begin(filters)
-        found = await self.fill(results, self.client.search, page=page, size=self.SIZE, sort=self.sort, **self.asked())
+        found = await self.fill(results, self.find_items, page)
         self.end(filters, failed=found is None)
         if found is None:
             return
@@ -85,16 +106,50 @@ class SearchScreen(ServerScreen):
         if focus:
             results.focus()
 
+    async def find_items(self, page: int) -> SearchResults:
+        await self.configure()
+        return await self.client.search(page=page, size=self.SIZE, sort=self.sort, **self.asked())
+
+    async def configure(self) -> None:
+        """Use the filters and orders that the repository has for a kind of item.
+
+        A server that has none for it answers with the ones for everything.
+        """
+        name = self.kind.lower()
+        if not name and not self.configuration:
+            return
+        if name not in self.configurations:
+            self.configurations[name] = await self.client.get_search_configuration(configuration=name or None)
+        accepted = self.configurations[name]
+        known = {option.filter for option in accepted.filters}
+        # The server refuses a search with a filter or an order that it doesn't know
+        if name and not {search_filter.name for search_filter, _ in self.filters} <= known:
+            self.configuration = None
+            return
+        self.configuration = name or None
+        self.filters = [one for one in self.filters if one[0].name in known]
+        if self.sort and self.sort.split(",")[0] not in {option.name for option in accepted.sortOptions}:
+            self.sort = None
+            self.query_one("#results").border_title = self.heading
+
     def asked(self) -> dict:
+        words = [
+            self.query_one("#query", Input).value.strip(),
+            f'search.entitytype:"{self.kind}"' if self.kind else "",
+            self.within,
+        ]
+        words = [some for some in words if some]
         return {
-            "query": self.query_one("#query", Input).value.strip() or None,
+            "query": " AND ".join(f"({some})" for some in words) if len(words) > 1 else next(iter(words), None),
             "dso_type": "item",
             "scope": self.scope,
             "filters": [search_filter for search_filter, _ in self.filters],
+            "configuration": self.configuration,
         }
 
     def show_filters(self) -> None:
         labels = [f"In: {objects.title(self.scope)}"] if self.scope else []
+        labels += [f"{objects.facet_name(KIND)}: {objects.kind_name(self.kind)}"] if self.kind else []
         self.query_one("#filters", FacetList).show(self.facets, labels + [label for _, label in self.filters])
 
     def find(
@@ -107,6 +162,7 @@ class SearchScreen(ServerScreen):
         """Start a new search with only a filter or some words, or only in a community or collection."""
         self.query_one("#query", Input).value = words
         self.scope = scope
+        self.kind = ""
         self.filters = [(search_filter, label)] if search_filter else []
         self.start(self.search(focus=scope is None))
         if scope:
@@ -125,18 +181,22 @@ class SearchScreen(ServerScreen):
         self.app.open_item(event.item)
 
     def on_facet_list_chosen(self, event: FacetList.Chosen) -> None:
-        if event.filter not in [search_filter for search_filter, _ in self.filters]:
+        if event.filter.name == KIND and event.filter.operator == "equals":
+            self.kind = event.filter.value
+            self.start(self.search())
+        elif event.filter not in [search_filter for search_filter, _ in self.filters]:
             self.filters.append((event.filter, event.label))
             self.start(self.search())
 
     def on_facet_list_filter_removed(self, event: FacetList.FilterRemoved) -> None:
-        index = event.index
-        if self.scope:
-            index -= 1
-        if index < 0:
+        # In the order that they are shown
+        first = [name for name in ("scope", "kind") if getattr(self, name)]
+        if event.index >= len(first):
+            del self.filters[event.index - len(first)]
+        elif first[event.index] == "scope":
             self.scope = None
         else:
-            del self.filters[index]
+            self.kind = ""
         self.start(self.search())
 
     def on_facet_list_more_wanted(self, event: FacetList.MoreWanted) -> None:
@@ -159,6 +219,7 @@ class SearchScreen(ServerScreen):
 
     def action_clear(self) -> None:
         self.scope = None
+        self.kind = ""
         self.filters = []
         self.start(self.search())
 
@@ -167,7 +228,9 @@ class SearchScreen(ServerScreen):
 
     async def choose_sort(self) -> None:
         try:
-            configuration = await self.app.ask(self.client.get_search_configuration, self.scope)
+            configuration = await self.app.ask(
+                self.client.get_search_configuration, self.scope, configuration=self.configuration
+            )
         except ServerProblem as problem:
             self.notify(str(problem), severity="error", markup=False)
             return
@@ -180,7 +243,21 @@ class SearchScreen(ServerScreen):
         def sort_by(chosen: str | None) -> None:
             if chosen:
                 self.sort = chosen
-                self.query_one("#results").border_title = Content(f"Items · {choices[chosen]}")
+                self.query_one("#results").border_title = Content(f"{self.heading} · {choices[chosen]}")
                 self.start(self.search())
 
         self.app.push_screen(Choice("Sort by", choices, self.sort), sort_by)
+
+
+class RelatedScreen(SearchScreen):
+    """The search, only in what is related to an item."""
+
+    AUTO_FOCUS = "#results"
+    BINDINGS = [Binding("escape", "dismiss", "Back")]
+
+    def __init__(self, group: Group, title: str, tab: str):
+        super().__init__()
+        self.tab = tab
+        self.within = group.words
+        self.heading = f"{group.name} · {title}"
+        self.sort = NEWEST

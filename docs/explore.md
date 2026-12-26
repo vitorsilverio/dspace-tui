@@ -55,6 +55,21 @@ Press `enter` on an item to open it.
 - `t` shows how much it was [visited and downloaded](system.md#statistics).
 - `o` opens the page of the item in the browser, and `y` copies its address.
 
+### People, projects and other kinds of items
+![A person, with the publications and the organization that are related to them](person-item.png)
+
+Some repositories also have people, organizations, projects or journals as items. Each item then says what kind it is, in the
+lists and at the top of its page, and the home page has how many there are of each.
+
+- **Related items** has what is related to the item, such as the authors of a publication or the publications of a person.
+  Press `enter` on one to open it, and `escape` to go back. **All…** opens a search in only those items.
+- A value with a line under it comes from another item, or leads to one. Click on it to open that item. It is in the related
+  items too, for the keyboard.
+- In the search, choose a kind under **Kind of item** to have the filters and orders that the repository has for it, such as
+  the last name of people.
+
+![A publication, where two of the authors are items too](publication.png)
+
 ### Thumbnails
 ![An item with its thumbnail](thumbnail.png)
 

@@ -31,12 +31,14 @@ from dspace_tui.connection import ServerProblem
 from dspace_tui.connection import Threads
 from dspace_tui.connection import ask
 from dspace_tui.connection import open_client
+from dspace_tui.entities import find_linked
 from dspace_tui.home import HomeScreen
 from dspace_tui.item import ItemScreen
 from dspace_tui.item import free_path
 from dspace_tui.mine import MyDSpaceScreen
 from dspace_tui.motion import Skeleton
 from dspace_tui.profile import ProfileScreen
+from dspace_tui.search import RelatedScreen
 from dspace_tui.search import SearchScreen
 from dspace_tui.servers import ServersScreen
 from dspace_tui.session import Session
@@ -262,7 +264,7 @@ class DSpaceTui(App[None]):
     async def search_screen(self) -> SearchScreen:
         """Go to the search, whatever is open there."""
         await self.switch_mode(self.tabs["search"])
-        while not isinstance(self.screen, SearchScreen):
+        while not isinstance(self.screen, SearchScreen) or isinstance(self.screen, RelatedScreen):
             await self.pop_screen()
         return self.screen
 
@@ -280,6 +282,17 @@ class DSpaceTui(App[None]):
 
     def open_profile(self) -> None:
         self.push_screen(ProfileScreen(self.tab))
+
+    def action_follow(self, authority: str, item: str) -> None:
+        """Open the item that a value in the metadata of another one leads to."""
+
+        async def follow() -> None:
+            try:
+                self.open_item(await self.ask(find_linked, self.client, authority, item))
+            except ServerProblem as problem:
+                self.notify(str(problem), severity="error", markup=False)
+
+        self.run_worker(follow(), group="follow", exclusive=True)
 
     def open_item(self, item: DSpaceObject) -> None:
         behind, screen = self.screen, ItemScreen(item, tab=self.tab)

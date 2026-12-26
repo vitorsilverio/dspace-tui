@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 
 from dspace import DSpaceObject
 from dspace import FacetValue
+from dspace import Metadata
 from dspace import SearchFilter
 
 FACETS = {
@@ -51,9 +52,33 @@ def title(obj: DSpaceObject) -> str:
     return person or first(obj, "organization.legalName", "dc.title") or one_line(obj.name) or "Untitled"
 
 
-def authors(item: DSpaceObject) -> list[str]:
+def author_values(item: DSpaceObject) -> list[Metadata]:
+    metadata = item.metadata or {}
     # The fields that the web interface shows as authors
-    return values(item, "dc.contributor.author", "dc.creator") or values(item, "dc.contributor")
+    for fields in (("dc.contributor.author", "dc.creator"), ("dc.contributor",)):
+        if found := [value for name in fields for value in metadata.get(name, []) if one_line(value.value)]:
+            return found
+    return []
+
+
+def authors(item: DSpaceObject) -> list[str]:
+    return [one_line(value.value) for value in author_values(item)]
+
+
+def kind(item: DSpaceObject) -> str:
+    """The kind that the repository gives to an item, such as Publication or Person. Many repositories have none."""
+    found = one_line(getattr(item, "entityType", None)) or first(item, "dspace.entity.type")
+    return "" if found == "none" else found
+
+
+def kind_name(name: str) -> str:
+    return "Organization" if name == "OrgUnit" else readable(name)
+
+
+def about(item: DSpaceObject) -> str:
+    """The few words that tell an item from others with almost the same name."""
+    found = first(item, "dc.date.issued")[:10], first(item, "person.jobTitle", "person.affiliation.name", "dc.type")
+    return " · ".join(fact for fact in found if fact)
 
 
 def readable(text: str) -> str:
@@ -110,6 +135,8 @@ def facet_label(facet: str, label: str) -> str:
         return {"true": "Yes", "false": "No"}.get(label, label)
     if facet == "access_status":
         return label.replace(".", " ").capitalize()
+    if facet == "entityType":
+        return kind_name(label)
     start, separator, end = label.partition(" - ")
     return start if separator and start == end else label
 
