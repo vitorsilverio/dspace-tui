@@ -105,18 +105,21 @@ poetry run python scripts/check_licenses.py
   to PyPI: the maintainer decides when.
 
 ## Releases of dependency updates
-When the checks pass, the CI merges the updates of Dependabot and starts `release-updates.yml`, which can make a release by
-itself. These are the only releases that the maintainer doesn't make.
-- It releases when `[project]` accepts other versions of what the package needs, extras included. An update
-  of only `poetry.lock`, of the tests or of the actions changes nothing for who installs the package.
+When the checks of an update of Dependabot pass, the CI starts `release-updates.yml`. It merges the update, and can make a
+release by itself. These are the only releases that the maintainer doesn't make.
+- It releases when `[project]` accepts other versions of what the package needs, extras included. An update of only
+  `poetry.lock`, of the tests or of the actions changes nothing for who installs the package.
 - It doesn't when the update can go out with a planned version: the version or the code in `main` was not released yet, or an
-  open pull request has the number that it would use.
-- The new number is the last release with one more in the last part. It is only in the commit of the tag, because nothing is
-  pushed to `main`. So `main` can be behind: take the number of a planned version from the
+  open pull request has a newer version.
+- The new number is the last release with one more in the last part. `main` is protected, so the workflow adds the number to
+  the pull request of the update, the checks run again, and only then it merges and releases.
+- That needs the secret `DEPENDABOT_BRANCH_KEY`, with the private part of a deploy key that can write. Without it, only the
+  tag has the number and `main` stays behind. Then take the number of the next version from the
   [last release](https://github.com/vitorsilverio/dspace-tui/releases/latest), and not from `pyproject.toml`.
-- `scripts/release_updates.py` decides, by comparing `main` with the last release. If something failed on the way, run
-  "Release updates" again on `main`. If there is a release but the package is not on PyPI, run "Upload Python Package" on
-  its tag.
+- `scripts/release_updates.py` decides, by comparing `main` with the last release. If something failed on the way, run the
+  failed job again, or "Release updates" on `main`. If there is a release but the package is not on PyPI, run "Upload Python
+  Package" on its tag.
+- A pull request of Dependabot with a commit of someone else waits for the maintainer.
 - The updates of the actions wait for the maintainer, because the token of a workflow may not change workflows.
 
 ## Skills

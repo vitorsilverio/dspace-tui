@@ -1,16 +1,22 @@
-# Makes a release, and publishes it, when an update of Dependabot changed what the package asks pip to install.
-# The CI starts it after it merges an update. It can also be started by hand, and does nothing when nothing changed
+# Merges an update of Dependabot, and makes and publishes a release when it changed what the package asks pip to install.
+# The CI starts it when the checks of an update passed. By hand, without a pull request, it only looks for a release to make
 name: Release updates
 
 on:
   workflow_dispatch:
+    inputs:
+      pull-request:
+        description: The number of a pull request of Dependabot. Leave it empty to only look for a release to make
+      commit:
+        description: The commit of that pull request that passed the checks
 
 permissions:
   contents: read
 
-# One at a time, so that two updates don't take the same version number
+# One at a time, so that two updates don't take the same version number. The others wait for their turn
 concurrency:
   group: release-updates
+  queue: max
 
 jobs:
   release:
@@ -18,8 +24,11 @@ jobs:
     permissions:
       actions: write
       contents: write
-      pull-requests: read
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
+      # The scripts are always those of main, and never those of the pull request
       - uses: actions/checkout@v7
         with:
           ref: main
@@ -27,13 +36,36 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.15"
-      - run: python scripts/release_updates.py
-        id: release
+      - run: python scripts/release_updates.py update "$PULL" "$COMMIT"
+        id: update
+        if: inputs.pull-request
         env:
-          GH_TOKEN: ${{ github.token }}
+          PULL: ${{ inputs.pull-request }}
+          COMMIT: ${{ inputs.commit }}
+          HAS_KEY: ${{ secrets.DEPENDABOT_BRANCH_KEY != '' }}
+      # GitHub doesn't run the checks for what the token of a workflow pushes, and main needs them. With a deploy key it
+      # does. Only this step has the key, and it runs nothing but ssh and git
+      - run: |
+          umask 077
+          printf '%s\n' "$KEY" > "$RUNNER_TEMP/key"
+          trap 'rm -f "$RUNNER_TEMP/key"' EXIT
+          gh api meta --jq '.ssh_keys[] | "github.com " + .' > "$RUNNER_TEMP/hosts"
+          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/key -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/hosts"
+          git push --force-with-lease="refs/heads/$BRANCH:$BEFORE" \
+            "git@github.com:$GITHUB_REPOSITORY.git" "$COMMIT:refs/heads/$BRANCH"
+        if: steps.update.outputs.branch
+        env:
+          KEY: ${{ secrets.DEPENDABOT_BRANCH_KEY }}
+          BRANCH: ${{ steps.update.outputs.branch }}
+          BEFORE: ${{ steps.update.outputs.before }}
+          COMMIT: ${{ steps.update.outputs.commit }}
+      - run: |
+          git pull --quiet --ff-only origin main
+          python scripts/release_updates.py release
+        id: release
+        if: "!steps.update.outputs.branch"
       # GitHub doesn't start a workflow because of a release that another workflow made, so this one asks for it
       - run: gh workflow run python-publish.yml --ref "$TAG"
         if: steps.release.outputs.tag
         env:
-          GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.release.outputs.tag }}

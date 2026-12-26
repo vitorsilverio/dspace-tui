@@ -21,26 +21,24 @@ jobs:
     steps:
       - run: test "${{ needs.checks.result }}" = success
 
+  # Merges the update, and decides if it needs a new version. It doesn't look at who pushed, because the number of that
+  # version comes from another workflow. The script checks who made each commit.
   # The token of a workflow may not change workflows, so the maintainer merges the updates of the actions
   dependabot:
     needs: passed
     runs-on: ubuntu-latest
     if: >-
       github.event_name == 'pull_request' &&
-      github.actor == 'dependabot[bot]' &&
       github.event.pull_request.user.login == 'dependabot[bot]' &&
       !startsWith(github.head_ref, 'dependabot/github_actions/')
     permissions:
       actions: write
-      contents: write
-      pull-requests: write
     steps:
-      # This job only runs after the checks passed, so merge right away
-      - run: gh pr merge --merge "$PR_URL"
+      # This job only runs after the checks passed on this commit
+      - run: >-
+          gh workflow run release-updates.yml --repo "$GITHUB_REPOSITORY"
+          --raw-field "pull-request=$PULL" --raw-field "commit=$COMMIT"
         env:
-          PR_URL: ${{ github.event.pull_request.html_url }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      # It decides if the update needs a new version
-      - run: gh workflow run release-updates.yml --repo "$GITHUB_REPOSITORY"
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          PULL: ${{ github.event.pull_request.number }}
+          COMMIT: ${{ github.event.pull_request.head.sha }}
