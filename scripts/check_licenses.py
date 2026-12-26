@@ -17,9 +17,13 @@ ALLOWED = {
     "ISC",
     "MIT",
     "MIT-0",
+    # Pillow
+    "MIT-CMU",
     "PSF-2.0",
     # Weak copyleft: fine for a dependency we do not modify or bundle (certifi)
     "MPL-2.0",
+    # The same, and only for people who install the optional part for pictures (textual-image)
+    "LGPL-3.0-or-later",
     # The same licenses as trove classifiers
     "Apache Software License",
     "BSD License",

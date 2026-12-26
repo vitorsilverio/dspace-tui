@@ -65,6 +65,7 @@ quick to use as bpytop. Follow these rules whether you are a person or a coding 
   form, the ways to fill in each kind of field, and the decision of the reviewer.
 - `src/dspace_tui/servers.py`, `home.py`, `search.py`, `communities.py` and `item.py`: one for each screen. `details.py` is
   the text about an item that some of them show.
+- `src/dspace_tui/images.py`: the thumbnails, with the optional extra `images`. Without it, nothing else may change.
 - `src/dspace_tui/styles.tcss`: the looks.
 
 ## Before a pull request

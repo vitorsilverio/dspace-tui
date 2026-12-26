@@ -2,7 +2,9 @@
 
 import asyncio
 import re
+from contextlib import suppress
 from pathlib import Path
+from typing import Any
 
 from dspace import DSpaceBitstream
 from dspace import DSpaceObject
@@ -15,8 +17,11 @@ from textual.widgets import Footer
 from textual.widgets import OptionList
 from textual.widgets import Static
 
+from dspace_tui import images
 from dspace_tui import objects
+from dspace_tui.connection import ServerProblem
 from dspace_tui.details import Details
+from dspace_tui.images import Picture
 from dspace_tui.widgets import QUIET
 from dspace_tui.widgets import ServerList
 from dspace_tui.widgets import ServerScreen
@@ -76,6 +81,7 @@ class ItemScreen(ServerScreen):
         with Horizontal():
             yield Details(id="item", classes="box")
             with Vertical(classes="side"):
+                yield Picture(id="thumbnail")
                 yield FileList(id="files", classes="box")
                 yield Static(id="place", classes="box", markup=False)
         yield Footer()
@@ -86,6 +92,7 @@ class ItemScreen(ServerScreen):
         self.show_item()
         self.start(self.load_files(), "files")
         self.start(self.load_place(), "place")
+        self.start(self.load_thumbnail(), "thumbnail")
         self.set_interval(0.2, self.show_progress)
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
@@ -101,6 +108,20 @@ class ItemScreen(ServerScreen):
         self.start(self.load_item(), "item")
         self.start(self.load_files(), "files")
         self.start(self.load_place(), "place")
+        self.start(self.load_thumbnail(), "thumbnail")
+
+    async def load_thumbnail(self) -> None:
+        # Most items have none, so nothing says that it is loading or that it failed
+        if images.available():
+            with suppress(ServerProblem):
+                self.query_one("#thumbnail", Picture).show(await self.app.ask(self.find_thumbnail))
+
+    def find_thumbnail(self) -> Any:
+        thumbnail = self.client.get_item_thumbnail(self.item)
+        # It is small when the repository made it, but someone can upload anything as a thumbnail
+        if thumbnail is None or (thumbnail.sizeBytes or 0) > images.MOST_BYTES:
+            return None
+        return images.read(self.client.get_bitstream_content(thumbnail))
 
     async def load_item(self) -> None:
         if item := await self.fill(self.query_one("#item"), self.client.get_item, self.item):
