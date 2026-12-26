@@ -21,6 +21,7 @@ TopBar {
     height: 1;
     background: $panel;
     #name { width: auto; padding: 0 1; color: $text-accent; text-style: bold; }
+    #user { width: auto; max-width: 24; padding: 0 1; text-wrap: nowrap; text-overflow: ellipsis; color: $foreground 60%; }
     #server-name { width: 1fr; padding: 0 1; text-align: right; text-wrap: nowrap; text-overflow: ellipsis; }
 }
 Tab { width: auto; padding: 0 1; }
@@ -69,6 +70,20 @@ ServersScreen { align: center middle; }
 #logo { width: 1fr; text-align: center; color: $text-accent; text-style: bold; margin-bottom: 1; }
 #known { height: auto; max-height: 14; }
 #connecting { height: auto; padding: 0 2; }
+
+LoginScreen, AccountScreen { align: center middle; }
+.dialog {
+    width: 64;
+    max-width: 95%;
+    height: auto;
+    max-height: 95%;
+    padding: 1 2;
+    Input { height: 3; background: $background; }
+    OptionList { height: auto; margin-top: 1; background: $background; }
+    .note { height: auto; margin-bottom: 1; color: $foreground 60%; }
+    .warning { height: auto; margin-bottom: 1; color: $text-warning; }
+    .message { height: auto; }
+}
 
 Choice { align: center middle; }
 Choice OptionList { width: 40; height: auto; }

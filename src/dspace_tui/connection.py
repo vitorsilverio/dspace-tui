@@ -9,7 +9,9 @@ from urllib.parse import urlsplit
 
 import httpx
 from dspace import DSpaceApiError
+from dspace import DSpaceAuthenticationError
 from dspace import DSpaceClient
+from dspace import DSpaceSessionExpiredError
 
 T = TypeVar("T")
 
@@ -19,6 +21,14 @@ TIMEOUT = 30
 
 class ServerProblem(Exception):
     """The server could not be reached or gave no useful answer. The message is for the person to read."""
+
+
+class LoginNeeded(ServerProblem):
+    """Only people who are logged in can do this."""
+
+
+class LoginEnded(LoginNeeded):
+    """The login ran out, or was ended somewhere else."""
 
 
 async def in_background(function: Callable[..., T], *args: Any, **kwargs: Any) -> T:
@@ -57,16 +67,28 @@ async def ask(function: Callable[..., T], *args: Any, **kwargs: Any) -> T:
     """Call a method of dspace-client in the background. Whatever goes wrong becomes a ServerProblem."""
     try:
         return await in_background(function, *args, **kwargs)
+    except DSpaceSessionExpiredError as error:
+        raise LoginEnded(explain(error)) from error
+    except DSpaceApiError as error:
+        # The server answers 403 and not 401 to someone who is logged in and still may not
+        problem = LoginNeeded if error.dspace_error.status == 401 else ServerProblem
+        raise problem(explain(error)) from error
     except Exception as error:
         raise ServerProblem(explain(error)) from error
 
 
 def explain(error: Exception) -> str:
     """Say what went wrong in a sentence for a person."""
+    if isinstance(error, DSpaceSessionExpiredError):
+        return "Your login ran out."
+    if isinstance(error, DSpaceAuthenticationError):
+        return f"{error}."
+    if isinstance(error, ImportError):
+        return "The login in the browser needs one more part of dspace-tui: pipx install --force dspace-tui[browser]"
     if isinstance(error, DSpaceApiError):
         match error.dspace_error.status:
             case 401:
-                return "Only people who are logged in can see this."
+                return "Only people who are logged in can see this. Press l to log in."
             case 403:
                 return "You don't have permission to see this."
             case 404:

@@ -15,7 +15,6 @@ from textual.widgets.option_list import Option
 
 from dspace_tui import objects
 from dspace_tui.connection import ServerProblem
-from dspace_tui.connection import ask
 from dspace_tui.details import Details
 from dspace_tui.widgets import FacetList
 from dspace_tui.widgets import ResultList
@@ -141,7 +140,7 @@ class SearchScreen(ServerScreen):
     async def load_more(self, name: str) -> None:
         widget = self.query_one("#filters", FacetList)
         try:
-            more = await ask(self.client.get_facet_values, name, size=self.MORE, **self.asked())
+            more = await self.app.ask(self.client.get_facet_values, name, size=self.MORE, **self.asked())
         except ServerProblem as problem:
             self.notify(str(problem), severity="error", markup=False)
             return
@@ -163,7 +162,7 @@ class SearchScreen(ServerScreen):
 
     async def choose_sort(self) -> None:
         try:
-            configuration = await ask(self.client.get_search_configuration, self.scope)
+            configuration = await self.app.ask(self.client.get_search_configuration, self.scope)
         except ServerProblem as problem:
             self.notify(str(problem), severity="error", markup=False)
             return

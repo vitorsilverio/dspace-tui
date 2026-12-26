@@ -28,8 +28,11 @@ def content():
                 collection,
             )
         client.upload_bitstream(client.create_bundle(item), b"stripes", name="zebra.txt")
+        reader = client.create_eperson("reader@example.org", "Rita", "Reader")
+        client.change_password(reader, "Reader-password-1")
         yield
         client.delete_community(community)
+        client.delete_eperson(reader)
 
 
 async def test_recent_submissions(terminal):
@@ -83,3 +86,37 @@ async def test_goes_down_the_tree(terminal):
         await here.press("f")
         assert "In: Test collection" in here.text
         assert "1-20 of 22" in here.text
+
+
+async def log_in(here, user: str, password: str) -> None:
+    await here.press("l")
+    await here.type(user)
+    await here.press("enter")
+    await here.type(password)
+    await here.press("enter")
+
+
+async def test_an_administrator(terminal):
+    async with terminal(SERVER) as here:
+        await log_in(here, "admin@example.org", "admin")
+        assert "● Test Admin" in here.text
+        await here.press("l")
+        print(here.text)
+        assert "Administrator" in here.text
+        assert "Administer the whole repository" in here.text
+        await here.press("enter")
+        assert "not logged in" in here.text
+
+
+async def test_a_user_without_permissions(terminal):
+    async with terminal(SERVER) as here:
+        await log_in(here, "reader@example.org", "wrong")
+        assert "did not accept the login" in here.text
+        await here.type("Reader-password-1")
+        await here.press("enter")
+        assert "● Rita Reader" in here.text
+        await here.press("l")
+        print(here.text)
+        assert "Administer" not in here.text
+        await here.press("down", "enter")
+        assert "not logged in" in here.text

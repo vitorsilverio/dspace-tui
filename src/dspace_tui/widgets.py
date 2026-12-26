@@ -27,8 +27,9 @@ from textual.widgets import Static
 from textual.widgets.option_list import Option
 
 from dspace_tui import objects
+from dspace_tui.connection import LoginEnded
 from dspace_tui.connection import ServerProblem
-from dspace_tui.connection import ask
+from dspace_tui.session import Session
 
 T = TypeVar("T")
 
@@ -42,6 +43,7 @@ class ServerScreen(Screen[None]):
         Binding("3", "app.go('communities')", "Communities", show=False),
         Binding("slash", "app.find", "Search"),
         Binding("r", "reload", "Reload"),
+        Binding("l", "app.account", "Account"),
         Binding("c", "app.servers", "Servers"),
         Binding("q", "app.quit", "Quit"),
     ]
@@ -49,6 +51,14 @@ class ServerScreen(Screen[None]):
     @property
     def client(self) -> DSpaceClient:
         return self.app.client
+
+    def on_mount(self) -> None:
+        # What people see depends on who they are
+        self.app.session_changed.subscribe(self, self.show_session)
+
+    def show_session(self, session: Session | None) -> None:
+        self.query_one(TopBar).show()
+        self.action_reload()
 
     def action_reload(self) -> None:
         """Ask the server again."""
@@ -64,7 +74,10 @@ class ServerScreen(Screen[None]):
         answer, problem = None, None
         # If another request took the place of this one, or the screen was closed, nothing below runs
         try:
-            answer = await ask(function, *args, **kwargs)
+            answer = await self.app.ask(function, *args, **kwargs)
+        except LoginEnded:
+            # The app says it once, and then every screen loads again
+            pass
         except ServerProblem as raised:
             problem = str(raised)
         widget.loading = False
@@ -113,17 +126,26 @@ class TopBar(Horizontal):
         self.tab = tab
 
     def compose(self) -> ComposeResult:
-        info = self.app.client.api_info
         yield Static("dspace-tui", id="name")
         for tab, label in self.TABS.items():
             yield Tab(tab, label, tab == self.tab)
-        yield Static(
+        yield Static(id="server-name")
+        yield Static(id="user")
+
+    def on_mount(self) -> None:
+        self.show()
+
+    def show(self) -> None:
+        """Say which server it is and who is logged in."""
+        info, session = self.app.client.api_info, self.app.session
+        self.query_one("#server-name", Static).update(
             Content.assemble(
                 (objects.one_line(info.dspaceName), "bold"),
                 (f"  {objects.one_line(info.dspaceVersion)}", "$foreground 60%"),
-            ),
-            id="server-name",
+            )
         )
+        name = Content.styled(f"● {session.name}", "$text-success") if session else Content("not logged in")
+        self.query_one("#user", Static).update(name)
 
 
 class ServerList(OptionList):

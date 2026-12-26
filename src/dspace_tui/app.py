@@ -1,7 +1,10 @@
 """The app itself: the server that is open, and going from a screen to another."""
 
+from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
+from typing import Any
+from typing import TypeVar
 
 from dspace import DSpaceBitstream
 from dspace import DSpaceClient
@@ -9,9 +12,15 @@ from dspace import DSpaceObject
 from dspace import SearchFilter
 from platformdirs import user_downloads_path
 from textual.app import App
+from textual.signal import Signal
 from textual.theme import Theme
 
+from dspace_tui.account import AccountScreen
+from dspace_tui.account import LoginScreen
 from dspace_tui.communities import CommunitiesScreen
+from dspace_tui.connection import TIMEOUT
+from dspace_tui.connection import LoginEnded
+from dspace_tui.connection import LoginNeeded
 from dspace_tui.connection import ServerProblem
 from dspace_tui.connection import ask
 from dspace_tui.home import HomeScreen
@@ -19,8 +28,12 @@ from dspace_tui.item import ItemScreen
 from dspace_tui.item import free_path
 from dspace_tui.search import SearchScreen
 from dspace_tui.servers import ServersScreen
+from dspace_tui.session import Session
+from dspace_tui.session import read_session
 from dspace_tui.settings import DEFAULT_THEME
 from dspace_tui.settings import Settings
+
+T = TypeVar("T")
 
 THEME = Theme(
     name=DEFAULT_THEME,
@@ -51,6 +64,10 @@ class DSpaceTui(App[None]):
         super().__init__()
         self.server = server
         self.client: DSpaceClient | None = None
+        self.address = ""
+        self.session: Session | None = None
+        # Someone logged in or out, or the login ran out
+        self.session_changed: Signal[Session | None] = Signal(self, "session_changed")
         self.settings = Settings.load()
         # How many servers were opened, and the mode of each tab
         self.opened = 0
@@ -79,7 +96,7 @@ class DSpaceTui(App[None]):
     async def use(self, client: DSpaceClient, address: str) -> None:
         """Open a server, and forget what the screens showed of the one before."""
         old_client, old_tabs = self.client, self.tabs
-        self.client = client
+        self.client, self.address, self.session = client, address, None
         self.settings.remember(address, client.api_info.dspaceName)
         # Each server has its own screens, so the names of their modes can't repeat
         self.opened += 1
@@ -99,6 +116,53 @@ class DSpaceTui(App[None]):
 
     def action_go(self, tab: str) -> None:
         self.switch_mode(self.tabs[tab])
+
+    async def ask(self, function: Callable[..., T], *args: Any, **kwargs: Any) -> T:
+        """Call a method of dspace-client in the background. A login that ran out is noticed here."""
+        session = self.session
+        try:
+            return await ask(function, *args, **kwargs)
+        except LoginNeeded as problem:
+            if session is None:
+                raise
+            if session is self.session:
+                # Everything goes on without the login, instead of failing until there is another
+                self.session = None
+                self.notify("Your login ran out. Press l to log in again.", severity="warning")
+                self.run_worker(self.log_out(everywhere=False))
+            raise LoginEnded("Your login ran out.") from problem
+
+    async def log_in(self, how: Callable[[DSpaceClient], None]) -> None:
+        """Log in with a method of the client that it gets.
+
+        It is a new client, so that nothing changes if the login fails or is given up.
+        """
+        address = self.address
+
+        def start() -> tuple[DSpaceClient, Session | None]:
+            client = DSpaceClient(address, timeout=TIMEOUT)
+            try:
+                how(client)
+                return client, read_session(client)
+            except BaseException:
+                client.close()
+                raise
+
+        self.change_session(*await ask(start))
+
+    async def log_out(self, everywhere: bool) -> None:
+        """Go on without a login. Everywhere also ends the other sessions of the user, which is how DSpace does it."""
+        if everywhere:
+            await self.ask(self.client.logout)
+        self.change_session(await ask(DSpaceClient, self.address, timeout=TIMEOUT), None)
+
+    def change_session(self, client: DSpaceClient, session: Session | None) -> None:
+        old, self.client, self.session = self.client, client, session
+        self.session_changed.publish(session)
+        old.close()
+
+    def action_account(self) -> None:
+        self.push_screen(AccountScreen() if self.session else LoginScreen())
 
     def action_servers(self) -> None:
         self.push_screen(ServersScreen())
@@ -138,7 +202,7 @@ class DSpaceTui(App[None]):
     async def _download(self, file: DSpaceBitstream, destination: Path) -> None:
         partial = self.downloads[file.uuid]
         try:
-            await ask(self.client.download_bitstream, file, partial)
+            await self.ask(self.client.download_bitstream, file, partial)
             partial.rename(destination)
         except (ServerProblem, OSError) as problem:
             partial.unlink(missing_ok=True)

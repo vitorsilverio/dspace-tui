@@ -16,7 +16,6 @@ from textual.widgets import OptionList
 from textual.widgets import Static
 
 from dspace_tui import objects
-from dspace_tui.connection import ask
 from dspace_tui.details import Details
 from dspace_tui.widgets import ServerList
 from dspace_tui.widgets import ServerScreen
@@ -120,8 +119,8 @@ class ItemScreen(ServerScreen):
 
     async def load_place(self) -> None:
         collection, access = await asyncio.gather(
-            ask(self.client.get_item_owning_collection, self.item),
-            ask(self.client.get_item_access_status, self.item),
+            self.app.ask(self.client.get_item_owning_collection, self.item),
+            self.app.ask(self.client.get_item_access_status, self.item),
             return_exceptions=True,
         )
         facts = {

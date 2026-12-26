@@ -13,11 +13,11 @@ quick to use as bpytop. Follow these rules whether you are a person or a coding 
 - **In English only.** There are no translations.
 
 ## The interface
-- **Only show what the user may do.** The server decides that: ask `client.is_authorized`, with the same features that
-  dspace-angular uses. A server can still refuse, so say why when it does.
+- **Only show what the user may do.** The server decides that. `app.session.may` has the permissions for the whole site; for
+  one object ask `client.is_authorized`. Use the same features that dspace-angular uses. A server can still refuse, so say why when it does.
 - **The keyboard does everything,** and the footer shows the keys of the screen. The mouse works too. The same key does the
   same thing on every screen.
-- **Never block.** Every call to the server goes through `ask` or `fill`, in a worker. Show that something is loading, and
+- **Never block.** Every call to the server goes through `app.ask` or `fill`, in a worker. Show that something is loading, and
   let the person leave before it ends.
 - **Every error is a sentence for a person,** which says what happened and what to do. Nothing the server answers may close
   the app.
@@ -53,6 +53,8 @@ quick to use as bpytop. Follow these rules whether you are a person or a coding 
 - `src/dspace_tui/connection.py`: connecting to a server, and calls that don't block. It turns what can go wrong into
   sentences.
 - `src/dspace_tui/objects.py`: what to show of the objects of a server, and `clean`.
+- `src/dspace_tui/session.py` and `account.py`: who is logged in and what they may do, and the screens to log in and out. A
+  login is a new client, and `session_changed` tells every screen to load again.
 - `src/dspace_tui/settings.py`: what is kept on the disk.
 - `src/dspace_tui/widgets.py`: what the screens share. `ServerScreen` is the base of the screens that show a server, and its
   `fill` asks the server for the content of a widget, with the loading sign and the error.

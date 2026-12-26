@@ -14,7 +14,6 @@ from textual.widgets.tree import TreeNode
 
 from dspace_tui import objects
 from dspace_tui.connection import ServerProblem
-from dspace_tui.connection import ask
 from dspace_tui.details import Details
 from dspace_tui.widgets import ResultList
 from dspace_tui.widgets import ServerScreen
@@ -99,7 +98,7 @@ class CommunitiesScreen(ServerScreen):
             ]
 
         try:
-            found = await ask(children)
+            found = await self.app.ask(children)
         except ServerProblem as problem:
             node.collapse()
             self.notify(str(problem), severity="error", markup=False)
