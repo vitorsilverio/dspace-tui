@@ -26,6 +26,10 @@ from dspace_tui.dialogs import Editor
 from dspace_tui.dialogs import Finder
 from dspace_tui.dialogs import Question
 from dspace_tui.manage import ManageScreen
+from dspace_tui.people import find_groups
+from dspace_tui.people import find_people
+from dspace_tui.people import who as name_of
+from dspace_tui.people import with_names
 from dspace_tui.rows import FormList
 from dspace_tui.rows import Row
 
@@ -72,7 +76,8 @@ class Resource:
 
 async def who_has(client: AsyncDSpaceClient, policy: DSpaceResourcePolicy) -> str:
     if group := await client.get_policy_group(policy):
-        return objects.one_line(group.name)
+        [(_, name)] = await with_names(client, [group])
+        return name
     person = await client.get_policy_eperson(policy)
     return (objects.one_line(person.name) or objects.one_line(person.email)) if person else "Nobody"
 
@@ -254,11 +259,10 @@ class PermissionsScreen(ManageScreen):
         self.app.push_screen(Choice(f"New permission: {resource.label}", choices), find)
 
     async def find_groups(self, text: str) -> list[DSpaceObject]:
-        # Without a text it finds all. The administrators of a collection can search the groups, but not list them
-        return (await self.client.find_eperson_groups(text, size=50)).objects
+        return await find_groups(self.client, text)
 
     async def find_people(self, text: str) -> list[DSpaceObject]:
-        return (await self.client.find_epeople(text, size=50)).objects
+        return (await find_people(self.client, text))[0]
 
     def give(self, resource: Resource, who: DSpaceObject) -> None:
         async def send(client: AsyncDSpaceClient, action: str, first: date | None, last: date | None) -> None:
@@ -273,8 +277,3 @@ class PermissionsScreen(ManageScreen):
 
         name = objects.one_line(who.name)
         self.app.push_screen(PermissionEditor(name, self.actions_for(resource), None, send), self.reload_after)
-
-
-def name_of(who: DSpaceObject) -> Content:
-    email = objects.one_line(getattr(who, "email", None))
-    return Content.assemble(objects.one_line(who.name), (f"  {email}" if email else "", "$foreground 60%"))

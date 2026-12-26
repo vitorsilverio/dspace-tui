@@ -31,6 +31,11 @@ class Session:
     # The names of the PERMISSIONS
     may: frozenset[str]
 
+    @property
+    def is_administrator(self) -> bool:
+        """Whether there is something for them in the administration."""
+        return bool({"administratorOf", "canManageGroups"} & self.may)
+
 
 async def read_session(client: AsyncDSpaceClient) -> Session | None:
     """Ask the server who is logged in, and what they may do."""

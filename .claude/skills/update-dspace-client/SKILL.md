@@ -5,7 +5,8 @@ description: Move dspace-tui to a new version of the dspace-client library. Use 
 
 # Use a new version of dspace-client
 
-Until its 1.0.0, a new version of the library can change methods that exist, so `pyproject.toml` has an upper limit.
+What works with a 1.x version of the library works with the ones after it, except for the services outside the REST contract.
+A 2.0.0 could change methods that exist, so `pyproject.toml` has an upper limit.
 
 ## 1. See what changed
 Read the [releases](https://github.com/vitorsilverio/dspace-client/releases) between the version in `poetry.lock` and the new
@@ -13,7 +14,7 @@ one, and look for a sentence that starts with "When upgrading".
 
 ## 2. Change the limits
 In `pyproject.toml`, the lower limit is the oldest version that has every method that the app uses, and the upper one is the
-next version that was not tested. Then:
+next major version. Then:
 ```
 poetry lock
 poetry install

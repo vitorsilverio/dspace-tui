@@ -21,6 +21,7 @@ from urllib.parse import urlsplit
 
 import jwt
 import pytest
+from administering import Administering
 from depositing import Depositing
 from managing import TOP
 from managing import Managing
@@ -86,6 +87,7 @@ class FakeDSpace:
     token_lifetime: int = 1800
     depositing: Depositing = field(default_factory=Depositing)
     managing: Managing = field(default_factory=Managing)
+    administering: Administering = field(default_factory=Administering)
     # Lets a test see the app while the server is still thinking
     ready: threading.Event = field(default_factory=threading.Event)
 
@@ -215,7 +217,8 @@ def server() -> Iterator[FakeDSpace]:
                 self.answer(500, {**ERROR, "status": 500, "error": "Broken", "message": "It broke"})
             else:
                 what = (method, path, parse_qs(query), body)
-                self.answer(*(fake.depositing.answer(*what) or fake.managing.answer(*what) or (404, b"")))
+                parts = (fake.administering, fake.depositing, fake.managing)
+                self.answer(*next(filter(None, (part.answer(*what) for part in parts)), (404, b"")))
 
         def do_GET(self):
             path, _, query = self.path.partition("?")
@@ -231,7 +234,8 @@ def server() -> Iterator[FakeDSpace]:
             if path != "/server/api":
                 fake.ready.wait(5)
             status, body = (
-                fake.depositing.answer("GET", path, parse_qs(query), b"")
+                fake.administering.answer("GET", path, parse_qs(query), b"")
+                or fake.depositing.answer("GET", path, parse_qs(query), b"")
                 or fake.managing.answer("GET", path, parse_qs(query), b"")
                 or fake.replies.get(path)
                 or (404, b"Not found")
@@ -437,6 +441,18 @@ class Terminal:
     @property
     def notices(self) -> list[str]:
         return [notice.message for notice in self.app._notifications]
+
+
+@pytest.fixture
+def administered(server, managed) -> Administering:
+    """The simulated server for an administrator, with people, groups and registries."""
+    managed.may |= {"canManageAdminGroup", "canManageSubmitterGroup", "canManageWorkflowGroup"}
+    collection = managed.objects["core/collections/collection-1"]
+    steps = ("reviewer", "editor", "finaleditor")
+    address = f"{server.url}/api/core/collections/collection-1/workflowGroups"
+    collection["_links"]["workflowGroups"] = [{"href": f"{address}/{step}"} for step in steps]
+    server.administering.start(collection, managed.objects["core/communities/community-1"])
+    return server.administering
 
 
 @pytest.fixture

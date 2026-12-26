@@ -7,6 +7,7 @@ The footer shows the main keys of each screen. The mouse works too.
 | --- | --- |
 | `1` `2` `3` | Home, search and communities |
 | `4` | My DSpace, after a login |
+| `5` | Administration, when you may |
 | `/` | Type a search |
 | `l` | Log in, or see your account and log out |
 | `c` | Change the repository |
@@ -46,6 +47,15 @@ The footer shows the main keys of each screen. The mouse works too.
 | `K` `J` or `shift+up` `shift+down` | Move a file up or down |
 | `del` | Remove what is under the cursor |
 | `ctrl+s` | Save what you write |
+
+## Administration
+| Key | What it does |
+| --- | --- |
+| `f` | Find something in the list |
+| `enter` | Open or change what is under the cursor |
+| `a` | Create a new one, or add someone to a group |
+| `p` | Send a person the link for a new password |
+| `del` | Delete it, or take someone out of a group |
 
 ## Submissions
 | Key | What it does |

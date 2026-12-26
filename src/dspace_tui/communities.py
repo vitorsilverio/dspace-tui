@@ -16,6 +16,7 @@ from textual.widgets import Tree
 from textual.widgets.tree import TreeNode
 
 from dspace_tui import objects
+from dspace_tui import roles
 from dspace_tui.connection import ServerProblem
 from dspace_tui.connection import every
 from dspace_tui.details import Details
@@ -42,6 +43,7 @@ MANAGE = {
     "canEditMetadata": "Edit it…",
     "metadata": "All its metadata…",
     "canManagePolicies": "Permissions…",
+    "roles": "Roles: administrators, reviewers…",
     "canDelete": "Delete it…",
 }
 
@@ -237,7 +239,7 @@ class CommunitiesScreen(ServerScreen):
             await asyncio.sleep(self.PAUSE)
             # Without the answer there is nothing to manage, and the rest of the screen says what is wrong
             with suppress(ServerProblem):
-                features = [name for name in MANAGE if name.startswith("can")]
+                features = {*(name for name in MANAGE if name.startswith("can")), *roles.FEATURES}
                 self.may = await self.app.ask(allowed, self.client, session.user, obj, *features)
             self.refresh_bindings()
 
@@ -252,6 +254,7 @@ class CommunitiesScreen(ServerScreen):
     def action_manage(self) -> None:
         obj = self.current
         may = self.may | ({"metadata"} if "canEditMetadata" in self.may else set())
+        may |= {"roles"} if obj and roles.roles_of(obj, self.may) else set()
         may |= {"top"} if self.is_administrator else set()
         choices = {name: label for name, label in MANAGE.items() if name in may}
         self.app.push_screen(Choice(objects.title(obj) if obj else "Repository", choices), self.manage)
@@ -275,6 +278,8 @@ class CommunitiesScreen(ServerScreen):
                 self.app.push_screen(screen, lambda _: self.renew(node, screen.obj))
             case "canManagePolicies":
                 self.app.push_screen(PermissionsScreen(obj, "communities"))
+            case "roles":
+                self.app.push_screen(roles.RolesScreen(obj, "communities", self.may))
             case "canDelete":
                 self.delete(node)
 

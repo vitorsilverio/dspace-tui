@@ -72,15 +72,10 @@ class Managing:
             return self.a_list(
                 f"{found[1]}s", [self.somebody(found[1], name) for name in names if words in name.lower()]
             )
-        if path == "core/metadataschemas":
+        if path == "core/metadatafields":
             return self.a_list(
-                "metadataschemas",
-                [{"id": n, "prefix": name, "namespace": name, "type": "metadataschema"} for n, name in self.numbered()],
-            )
-        if path == "core/metadatafields/search/bySchema":
-            names = self.schemas[query["schema"][0]]
-            return self.a_list(
-                "metadatafields", [{"element": one, "qualifier": two, "type": "metadatafield"} for one, two in names]
+                "metadatafields",
+                [self.a_field(schema, *names) for schema, fields in self.schemas.items() for names in fields],
             )
         if path == "core/entitytypes":
             return self.a_list(
@@ -96,8 +91,10 @@ class Managing:
             return self.a_list(name, self.lists[path])
         return (200, self.objects[path]) if path in self.objects else None
 
-    def numbered(self) -> list[tuple[int, str]]:
-        return list(enumerate(self.schemas))
+    @staticmethod
+    def a_field(schema: str, element: str, qualifier: str | None) -> dict:
+        whose = {"prefix": schema, "namespace": schema, "type": "metadataschema"}
+        return {"element": element, "qualifier": qualifier, "type": "metadatafield", "_embedded": {"schema": whose}}
 
     @staticmethod
     def a_list(name: str, found: list[dict]) -> tuple[int, dict]:
