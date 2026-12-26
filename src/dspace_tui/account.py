@@ -1,0 +1,156 @@
+"""Logging in and out."""
+
+from collections.abc import Callable
+from urllib.parse import urlsplit
+
+from dspace import DSpaceClient
+from dspace import LoginMethod
+from textual.app import ComposeResult
+from textual.binding import Binding
+from textual.containers import VerticalScroll
+from textual.content import Content
+from textual.screen import ModalScreen
+from textual.widgets import Footer
+from textual.widgets import Input
+from textual.widgets import OptionList
+from textual.widgets import Static
+
+from dspace_tui import objects
+from dspace_tui.connection import ServerProblem
+from dspace_tui.session import PERMISSIONS
+
+METHODS = {"shibboleth": "Shibboleth", "oidc": "OpenID Connect", "orcid": "ORCID", "saml": "SAML"}
+
+
+class LoginScreen(ModalScreen[None]):
+    """The ways to log in that the server has."""
+
+    BINDINGS = [Binding("escape", "dismiss", "Back")]
+
+    def __init__(self):
+        super().__init__()
+        self.in_browser: list[LoginMethod] = []
+
+    def compose(self) -> ComposeResult:
+        with VerticalScroll(classes="box dialog", can_focus=False) as dialog:
+            dialog.border_title = Content(f"Log in to {objects.one_line(self.app.client.api_info.dspaceName)}")
+            yield Static(classes="warning")
+            yield Input(placeholder="Email or user name", id="user-name", classes="box")
+            yield Input(placeholder="Password", id="password", classes="box", password=True)
+            yield OptionList(id="methods", classes="box", markup=False)
+            yield Static(classes="message", markup=False)
+        yield Footer()
+
+    def on_mount(self) -> None:
+        self.query_one(".warning").display = not is_safe(self.app.address)
+        self.query_one(".warning", Static).update(
+            "This address is http and not https, so others on the way can read your password."
+        )
+        for part in ("#user-name", "#password", "#methods"):
+            self.query_one(part).display = False
+        self.run_worker(self.load_methods())
+
+    async def load_methods(self) -> None:
+        self.say("Asking the server how to log in…")
+        try:
+            methods = await self.app.ask(self.app.client.get_login_methods)
+        except ServerProblem as problem:
+            self.say(str(problem), "$text-error")
+            return
+        self.say("")
+        self.in_browser = [method for method in methods if method.location]
+        # LDAP asks for the same things as a password of DSpace itself
+        if with_password := any(method.name in ("password", "ldap") for method in methods):
+            self.query_one("#user-name").display = self.query_one("#password").display = True
+            self.query_one("#user-name").focus()
+        if self.in_browser:
+            widget = self.query_one("#methods", OptionList)
+            widget.border_title = "In the browser"
+            widget.set_options(METHODS.get(method.name, objects.one_line(method.name)) for method in self.in_browser)
+            widget.display = True
+            if not with_password:
+                widget.focus()
+        if not with_password and not self.in_browser:
+            self.say("This server has no way to log in from here.", "$text-error")
+
+    def say(self, text: str, style: str = "$foreground 60%") -> None:
+        self.query_one(".message", Static).update(Content.styled(objects.clean(text), style))
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        name, password = self.query_one("#user-name", Input), self.query_one("#password", Input)
+        if not name.value.strip():
+            name.focus()
+        elif not password.value:
+            password.focus()
+        else:
+            user, secret = name.value.strip(), password.value
+            password.value = ""
+            self.start("Logging in…", lambda client: client.login(user, secret))
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        method = self.in_browser[event.option_index].name
+        self.start(
+            "Finish the login in the window that opens. Your password goes only to that site.",
+            lambda client: client.login_with_browser(method),
+        )
+
+    def start(self, text: str, how: Callable[[DSpaceClient], None]) -> None:
+        self.say(text)
+        self.run_worker(self.log_in(how), group="login", exclusive=True)
+
+    async def log_in(self, how: Callable[[DSpaceClient], None]) -> None:
+        try:
+            await self.app.log_in(how)
+        except ServerProblem as problem:
+            self.say(str(problem), "$text-error")
+        else:
+            self.dismiss()
+
+
+class AccountScreen(ModalScreen[None]):
+    """Who is logged in, and the ways to log out."""
+
+    BINDINGS = [Binding("escape", "dismiss", "Back")]
+
+    def compose(self) -> ComposeResult:
+        session = self.app.session
+        with VerticalScroll(classes="box dialog", can_focus=False) as dialog:
+            dialog.border_title = "Account"
+            can = [text for name, text in PERMISSIONS.items() if name in session.may]
+            yield Static(
+                Content.assemble(
+                    (session.name, "bold $text-accent"),
+                    (f"\n{session.email}", "$foreground 60%"),
+                    ("\n\nGroups\n", "$foreground 60%"),
+                    ", ".join(session.groups) or "None",
+                    ("\n\nIn the whole site, you can\n", "$foreground 60%"),
+                    "\n".join(f"✓ {text}" for text in can) or "Only see what is there for you",
+                )
+            )
+            yield OptionList(
+                Content.assemble("Log out here", ("\nThe web interface stays logged in", "$foreground 60%")),
+                Content.assemble(
+                    "Log out everywhere",
+                    ("\nEvery session of this account, also on the web", "$foreground 60%"),
+                ),
+                classes="box",
+            )
+            yield Static(classes="message", markup=False)
+        yield Footer()
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        self.run_worker(self.log_out(everywhere=event.option_index == 1), exclusive=True)
+
+    async def log_out(self, everywhere: bool) -> None:
+        try:
+            await self.app.log_out(everywhere)
+        except ServerProblem as problem:
+            self.query_one(".message", Static).update(Content.styled(str(problem), "$text-error"))
+        else:
+            self.dismiss()
+
+
+def is_safe(address: str) -> bool:
+    """Whether a password can go to an address without others reading it."""
+    parts = urlsplit(address)
+    return parts.scheme == "https" or parts.hostname in ("localhost", "127.0.0.1", "::1")

@@ -6,6 +6,7 @@ Its answers have the shape of the ones of a real DSpace 10.
 import json
 import re
 import threading
+import time
 from collections import Counter
 from collections.abc import Callable
 from collections.abc import Iterator
@@ -18,9 +19,12 @@ from urllib.parse import parse_qs
 from urllib.parse import quote
 from urllib.parse import urlsplit
 
+import jwt
 import pytest
 
 from dspace_tui.app import DSpaceTui
+
+ERROR = {"timestamp": "2026-01-01T00:00:00Z", "status": 401, "error": "Unauthorized", "message": "No", "path": "/"}
 
 
 def dso(kind: str, uuid: str, handle: int, metadata: dict[str, list[str]], **properties) -> dict:
@@ -64,9 +68,17 @@ class FakeDSpace:
     # What a path answers: a status and a body, which is JSON unless it is bytes. A function gets the query
     replies: dict[str, tuple[int, Any]] = field(default_factory=dict)
     requests: list[str] = field(default_factory=list)
+    # The paths that only answer to who is logged in
+    private: set[str] = field(default_factory=set)
     items: list[dict] = field(default_factory=lambda: [an_item(number) for number in range(1, 26)])
     # The items of each collection
     inside: dict[str, list[str]] = field(default_factory=lambda: {"collection-1": ["item-1", "item-2"]})
+    login_methods: str = 'password realm="DSpace REST API"'
+    # What the user may do in the whole site
+    may: set[str] = field(default_factory=lambda: {"administratorOf", "canSubmit"})
+    # The tokens that still work
+    tokens: set[str] = field(default_factory=set)
+    token_lifetime: int = 1800
     # Lets a test see the app while the server is still thinking
     ready: threading.Event = field(default_factory=threading.Event)
 
@@ -145,16 +157,46 @@ def server() -> Iterator[FakeDSpace]:
         def log_message(self, *args):
             pass
 
+        @property
+        def logged_in(self) -> bool:
+            return (self.headers.get("Authorization") or "").removeprefix("Bearer ") in fake.tokens
+
+        def do_POST(self):
+            fake.requests.append(self.path)
+            sent = parse_qs(self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode())
+            if self.path.endswith("/logout"):
+                fake.tokens.clear()
+                self.answer(204, b"")
+            elif sent.get("user") == ["jane@example.org"] and sent.get("password") == ["secret"]:
+                token = jwt.encode({"exp": int(time.time()) + fake.token_lifetime, "n": len(fake.requests)}, "k" * 32)
+                fake.tokens.add(token)
+                self.answer(200, b"", {"Authorization": f"Bearer {token}"})
+            else:
+                self.answer(401, b"")
+
         def do_GET(self):
             path, _, query = self.path.partition("?")
             fake.requests.append(self.path)
+            if path == "/server/api/authn/status":
+                links = {"eperson": {"href": f"{fake.url}/api/eperson/epersons/jane"}}
+                body = {"authenticated": self.logged_in, "authenticationMethod": None, "_links": links}
+                self.answer(200, body, {"WWW-Authenticate": fake.login_methods})
+                return
+            if path in fake.private and not self.logged_in:
+                self.answer(401, ERROR)
+                return
             if path != "/server/api":
                 fake.ready.wait(5)
             status, body = fake.replies.get(path, (404, b"Not found"))
             if isinstance(body, Callable):
                 body = body(parse_qs(query))
+            self.answer(status, body)
+
+        def answer(self, status, body, headers=None):
             data = body if isinstance(body, bytes) else json.dumps(body).encode()
             self.send_response(status)
+            for name, value in (headers or {}).items():
+                self.send_header(name, value)
             self.send_header("DSPACE-XSRF-TOKEN", "csrf")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
@@ -197,6 +239,27 @@ def server() -> Iterator[FakeDSpace]:
         f"{core}/communities/community-1/collections": (200, a_list("collections", [collection])),
         f"{core}/communities/community-2/subcommunities": (200, a_list("subcommunities", [])),
         f"{core}/communities/community-2/collections": (200, a_list("collections", [])),
+        f"{core}/sites": (200, a_list("sites", [dso("site", "site-1", 0, {"dc.title": ["Test repository"]})])),
+        "/server/api/authz/authorizations/search/object": (
+            200,
+            lambda query: a_list("authorizations", [{"id": name} for name in query["feature"] if name in fake.may]),
+        ),
+        "/server/api/eperson/epersons/jane": (
+            200,
+            dso(
+                "eperson",
+                "jane",
+                0,
+                {"dc.title": ["Jane Doe"]},
+                canLogIn=True,
+                email="jane@example.org",
+                requireCertificate=False,
+            ),
+        ),
+        "/server/api/eperson/epersons/jane/groups": (
+            200,
+            a_list("groups", [dso("group", "group-1", 0, {"dc.title": ["Librarians"]}, permanent=False)]),
+        ),
         f"{core}/collections": (200, a_list("collections", [collection])),
         f"{core}/items/item-25": (200, an_item(25)),
         f"{core}/items/item-25/owningCollection": (200, collection),

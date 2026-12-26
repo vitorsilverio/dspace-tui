@@ -48,4 +48,4 @@ async def test_a_community_that_the_server_refuses(server, terminal):
     server.replies["/server/api/core/communities/community-1/subcommunities"] = (401, error)
     async with terminal(server.url) as here:
         await here.press("3", "space")
-        assert here.notices == ["Only people who are logged in can see this."]
+        assert here.notices == ["Only people who are logged in can see this. Press l to log in."]

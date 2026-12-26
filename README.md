@@ -13,6 +13,9 @@ It is made with [Textual](https://textual.textualize.io) and
 pipx install dspace-tui
 dspace-tui demo.dspace.org
 ```
+To log in through another site, such as ORCID or the one of your university, install it with
+`pipx install "dspace-tui[browser]"`. It uses the Chrome that is on your computer.
+
 It needs Python 3.11 or later. The address can be the one of the web interface or of the REST API. Without an address, the
 app asks for one and shows the servers that you used before.
 
@@ -22,6 +25,8 @@ app asks for one and shows the servers that you used before.
 - **Search:** any words, narrowed by the filters that the repository has, and sorted as you like.
 - **Communities:** the whole tree, with the recent submissions of each community and collection. Press `f` to search inside
   one.
+- **Your account:** press `l` to log in with a password, LDAP, or in the browser through Shibboleth, OpenID Connect, ORCID or
+  SAML. You then see what your groups may see, and what you may do in the site.
 - **Items:** what they are about, all their metadata, and their files, to download.
 
 ![The search, with its filters and a preview](https://raw.githubusercontent.com/vitorsilverio/dspace-tui/main/docs/search.png)
@@ -34,6 +39,7 @@ app asks for one and shows the servers that you used before.
 | `n` `p` | Next and previous page |
 | `tab` | Go to the next box |
 | `escape` | Go back |
+| `l` | Log in, or see your account and log out |
 | `c` | Change the server |
 | `ctrl+p` | Themes and everything else |
 | `q` | Quit |
@@ -56,7 +62,9 @@ The [milestones](https://github.com/vitorsilverio/dspace-tui/milestones) show wh
 
 ## What it keeps
 The addresses of the servers that you used and the theme, in a small file in your settings folder. The app never writes a
-password or a login token to the disk.
+password or a login token to the disk, so you log in again each time that you open it.
+
+Logging out has two options, because DSpace ends all the sessions of a user at once: only here, or everywhere.
 
 ## Development
 [AGENTS.md](https://github.com/vitorsilverio/dspace-tui/blob/main/AGENTS.md) has the rules of the project, for people and
