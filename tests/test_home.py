@@ -43,7 +43,8 @@ async def test_an_author_leads_to_their_items(server, terminal):
         await here.press("down", "down", "enter")
         assert "Authors: Roe, Richard" in here.text
         assert "1-12 of 12" in here.text
-        assert asked(server, "/search/objects")[-1]["f.author"] == ["Roe, Richard,equals"]
+        # The tab asks for everything when it opens, and that request can arrive at the same time
+        assert ["Roe, Richard,equals"] in [query.get("f.author") for query in asked(server, "/search/objects")]
 
 
 async def test_an_empty_repository(server, terminal):
