@@ -16,6 +16,13 @@ asks for one and lists the repositories that you used before. Press `c` to go to
 The first screen shows how much there is in the repository, how many items it has from each period, and the most recent
 submissions. The authors, subjects and dates at the side are links: press `enter` on one to search for its items.
 
+### Items with a wrong date
+![The last 100 years, and the key for the wrong dates](dates.png)
+
+One item from the year 25 or 9999 is enough for DSpace to give no useful periods for all the others. The chart then shows the
+last 100 years, and `w` searches for the items to correct: the ones with a year before 1500 or in the future, and the ones
+with a date that DSpace can't read, such as `[1998]`.
+
 Press `r` on any screen to ask the repository again. What was there stays until the answer comes, with a light on the border of
 the box. If you prefer a still screen, [nothing has to move](help.md#i-dont-want-anything-to-move).
 

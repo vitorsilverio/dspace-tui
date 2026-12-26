@@ -98,10 +98,14 @@ class SearchScreen(ServerScreen):
         self.query_one("#filters", FacetList).show(self.facets, labels + [label for _, label in self.filters])
 
     def find(
-        self, search_filter: SearchFilter | None = None, label: str = "", scope: DSpaceObject | None = None
+        self,
+        search_filter: SearchFilter | None = None,
+        label: str = "",
+        scope: DSpaceObject | None = None,
+        words: str = "",
     ) -> None:
-        """Start a new search with only a filter, or only in a community or collection."""
-        self.query_one("#query", Input).value = ""
+        """Start a new search with only a filter or some words, or only in a community or collection."""
+        self.query_one("#query", Input).value = words
         self.scope = scope
         self.filters = [(search_filter, label)] if search_filter else []
         self.start(self.search(focus=scope is None))

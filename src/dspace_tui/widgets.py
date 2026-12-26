@@ -482,8 +482,12 @@ class Columns(Static):
         self.draw()
 
     def show_problem(self, text: str) -> None:
+        self.say(text, "$text-error")
+
+    def say(self, text: str, style: str = "$foreground 60%") -> None:
+        """A sentence in the place of the columns."""
         self.values = []
-        self.update(Content.styled(text, "$text-error"))
+        self.update(Content.styled(text, style))
 
     def on_resize(self) -> None:
         self.draw()
