@@ -92,7 +92,6 @@ async def test_what_was_sent_can_not_be_deleted(server, terminal):
 
 async def test_an_index_with_what_is_gone(server, terminal):
     server.depositing.add(1, dc_title="Half done")
-    mine = server.depositing.mine
     # DSpace answers without the object when its index is behind
     path = "/server/api/discover/search/objects"
     search = server.replies[path][1]
@@ -100,18 +99,11 @@ async def test_an_index_with_what_is_gone(server, terminal):
     def with_a_gap(query):
         answer = search(query)
         if "configuration" in query:
-            del answer["_embedded"]["searchResult"]["_embedded"]["objects"][0]["_embedded"]
+            found = answer["_embedded"]["searchResult"]["_embedded"]["objects"]
+            found.append({"hitHighlights": None, "_embedded": {}})
         return answer
 
     server.replies[path] = (200, with_a_gap)
-    server.replies["/server/api/submission/workspaceitems/search/findBySubmitter"] = (
-        200,
-        lambda query: {
-            "_embedded": {"workspaceitems": mine()},
-            "_links": {},
-            "page": {"number": 0, "size": 10, "totalPages": 1, "totalElements": 1},
-        },
-    )
     async with terminal(server.url) as here:
         await log_in(here)
         await here.press("4")

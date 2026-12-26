@@ -1,11 +1,8 @@
 """The form to describe an item, add its files and send it."""
 
 import asyncio
-import io
 import re
 from collections.abc import Callable
-from collections.abc import Sequence
-from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -30,18 +27,19 @@ from textual.widgets import Footer
 from textual.widgets import Input
 from textual.widgets import OptionList
 from textual.widgets import Static
-from textual.widgets.option_list import Option
 
 from dspace_tui import fields
 from dspace_tui import objects
 from dspace_tui.connection import ServerProblem
+from dspace_tui.connection import Upload
 from dspace_tui.dialogs import Choice
 from dspace_tui.dialogs import Editor
 from dspace_tui.dialogs import FileChooser
 from dspace_tui.dialogs import Question
+from dspace_tui.rows import FormList
+from dspace_tui.rows import Row
 from dspace_tui.session import Session
 from dspace_tui.widgets import QUIET
-from dspace_tui.widgets import ServerList
 from dspace_tui.widgets import ServerScreen
 from dspace_tui.widgets import TopBar
 
@@ -75,70 +73,6 @@ CONDITIONS = {
     "lease": "Everyone, until a day",
     "administrator": "Only administrators",
 }
-
-
-@dataclass(frozen=True)
-class Row:
-    """A line of the form."""
-
-    label: str
-    value: str = ""
-    # What is wrong with it
-    problem: str = ""
-    help: str = ""
-    # What happens with enter. Without it, the row is only to read
-    open: Callable[[], None] | None = None
-    delete: Callable[[], None] | None = None
-    is_heading: bool = False
-    mandatory: bool = False
-
-
-class FormList(ServerList):
-    """The steps of the submission, one below the other, with what each field has."""
-
-    BINDINGS = [Binding("enter", "select", "Fill in")]
-    LABEL = 26
-
-    def __init__(self, **kwargs: Any):
-        super().__init__(**kwargs)
-        self.rows: Sequence[Row] = []
-
-    def show(self, rows: Sequence[Row]) -> None:
-        """Draw it again, with the cursor on the same line."""
-        highlighted = self.highlighted
-        self.rows = rows
-        self.sentence = None
-        self.draw()
-        self.highlighted = min(highlighted, len(rows) - 1) if highlighted is not None else self.first(lambda row: True)
-
-    def first(self, wanted: Callable[[Row], bool]) -> int | None:
-        """The first line that is not only a heading."""
-        return next((place for place, row in enumerate(self.rows) if not row.is_heading and wanted(row)), None)
-
-    @property
-    def current(self) -> Row | None:
-        if self.sentence or self.highlighted is None or self.highlighted >= len(self.rows):
-            return None
-        return self.rows[self.highlighted]
-
-    def draw(self) -> None:
-        room = self.room
-        self.set_options(
-            Option(self.line(row, room, first=place == 0), disabled=row.is_heading)
-            for place, row in enumerate(self.rows)
-        )
-
-    def line(self, row: Row, room: int, first: bool) -> Content:
-        problem = (f"✕ {row.problem}", "$text-error") if row.problem else ""
-        if row.is_heading:
-            return Content.assemble("" if first else "\n", (row.label, "bold $text-accent"), "  ", problem)
-        width = min(self.LABEL, room // 3)
-        star = " *" if row.mandatory else ""
-        label = Content.styled(row.label, "$foreground 60%").truncate(width - len(star), ellipsis=True)
-        label = Content.assemble(label, (star, "$text-accent")).pad_right(max(width - label.cell_length - len(star), 0))
-        value = Content.styled(row.value or ("" if problem else "–"), "" if row.value else "$foreground 40%")
-        value = Content.assemble(value, "  " if row.value and problem else "", problem)
-        return Content.assemble(label, "  ", value.truncate(room - width - 2, ellipsis=True))
 
 
 class SubmissionScreen(ServerScreen):
@@ -648,23 +582,6 @@ class DayEditor(Editor):
                 raise ValueError(f"The repository accepts until {most}.")
             days["startDate" if widget.id == "start-day" else "endDate"] = day
         await self.send([AccessCondition(name=self.option.name, **days)])
-
-
-class Upload(io.FileIO):
-    """A file that knows how much of it was read, to show how far its upload is."""
-
-    def __init__(self, path: Path):
-        super().__init__(path)
-        self.path = path
-        self.size = path.stat().st_size
-
-    @property
-    def part(self) -> float:
-        try:
-            return min(self.tell() / self.size, 1) if self.size else 1
-        except ValueError:
-            # It was closed just now
-            return 1
 
 
 def patches_of(path: str, content: dict[str, Any], new: fields.Values) -> list[MetadataPatch]:

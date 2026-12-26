@@ -100,6 +100,9 @@ class ReviewScreen(ItemScreen):
             Content.assemble(("To the collection\n", "$foreground 60%"), collection)
         )
 
+    async def load_permissions(self) -> None:
+        """What a reviewer may do is in the list of actions."""
+
     async def load_thumbnail(self) -> None:
         """The repository makes the thumbnail only later, and the decision needs the room."""
 

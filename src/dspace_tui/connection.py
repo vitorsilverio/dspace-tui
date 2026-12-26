@@ -1,14 +1,18 @@
 """Talking to a DSpace server without blocking the interface."""
 
 import asyncio
+import io
 import threading
 from collections.abc import Callable
 from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import Any
 from typing import TypeVar
 from urllib.parse import urlsplit
 
 import httpx
+from dspace import DSpaceAddressError
 from dspace import DSpaceApiError
 from dspace import DSpaceAuthenticationError
 from dspace import DSpaceClient
@@ -18,6 +22,7 @@ T = TypeVar("T")
 
 # Shorter than what dspace-client waits, because someone is looking at the screen
 TIMEOUT = 30
+AT_ONCE = 8
 
 
 class ServerProblem(Exception):
@@ -65,25 +70,20 @@ async def in_background(function: Callable[..., T], *args: Any, **kwargs: Any) -
 
 
 def together(function: Callable[..., T], things: Iterable[Any]) -> list[T | Exception]:
-    """Call a function with each of a few things at the same time, and wait for all. For use in the background.
+    """Call a function with each thing, several at the same time, and wait for all. For use in the background.
 
     What goes wrong takes the place of the answer.
     """
-    things = list(things)
-    answers: list[Any] = [None] * len(things)
 
-    def run(place: int, thing: Any) -> None:
+    def run(thing: Any) -> T | Exception:
         try:
-            answers[place] = function(thing)
+            return function(thing)
         except Exception as error:
-            answers[place] = error
+            return error
 
-    threads = [threading.Thread(target=run, args=numbered, daemon=True) for numbered in enumerate(things)]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
-    return answers
+    # A few at a time, because an item can have hundreds of files
+    with ThreadPoolExecutor(AT_ONCE) as threads:
+        return list(threads.map(run, things))
 
 
 async def ask(function: Callable[..., T], *args: Any, **kwargs: Any) -> T:
@@ -150,7 +150,7 @@ async def connect(address: str) -> tuple[DSpaceClient, str]:
             return await in_background(DSpaceClient, candidate, timeout=TIMEOUT), candidate
         except (httpx.HTTPError, httpx.InvalidURL) as error:
             raise ServerProblem(explain(error) if isinstance(error, httpx.HTTPError) else str(error)) from error
-        except Exception:
+        except DSpaceAddressError:
             # Something answered, but not a DSpace. Another address of the same site may be the right one
             continue
     if found := await in_background(_address_in_web_interface, address):
@@ -172,3 +172,20 @@ def _address_in_web_interface(address: str) -> str | None:
         return None
     # A site that is safe should not lead to one that is not
     return None if address.startswith("https://") and scheme == "http" else found.replace(":443/", "/")
+
+
+class Upload(io.FileIO):
+    """A file that knows how much of it was read, to show how far its upload is."""
+
+    def __init__(self, path: Path):
+        super().__init__(path)
+        self.path = path
+        self.size = path.stat().st_size
+
+    @property
+    def part(self) -> float:
+        try:
+            return min(self.tell() / self.size, 1) if self.size else 1
+        except ValueError:
+            # It was closed just now
+            return 1

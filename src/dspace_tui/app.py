@@ -1,7 +1,9 @@
 """The app itself: the server that is open, and going from a screen to another."""
 
+import shutil
+import tempfile
 from collections.abc import Callable
-from contextlib import suppress
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from typing import TypeVar
@@ -33,6 +35,7 @@ from dspace_tui.session import Session
 from dspace_tui.session import read_session
 from dspace_tui.settings import DEFAULT_THEME
 from dspace_tui.settings import Settings
+from dspace_tui.widgets import ServerScreen
 
 T = TypeVar("T")
 
@@ -51,6 +54,18 @@ THEME = Theme(
     dark=True,
 )
 TABS = {"home": HomeScreen, "search": SearchScreen, "communities": CommunitiesScreen, "mine": MyDSpaceScreen}
+
+
+@dataclass
+class Download:
+    """A file on its way."""
+
+    # A folder of its own, which is deleted at the end
+    place: Path
+    done: int = 0
+
+    def show_progress(self, done: int, size: int | None) -> None:
+        self.done = done
 
 
 class DSpaceTui(App[None]):
@@ -75,8 +90,8 @@ class DSpaceTui(App[None]):
         self.tabs: dict[str, str] = {}
         # Whose submissions are in the tab for them
         self.owner: str | None = None
-        # Where the content of each file is going, until it is complete
-        self.downloads: dict[str, Path] = {}
+        # The files that are being downloaded
+        self.downloads: dict[str, Download] = {}
         self.register_theme(THEME)
 
     def on_mount(self) -> None:
@@ -85,9 +100,8 @@ class DSpaceTui(App[None]):
         self.push_screen(ServersScreen(self.server))
 
     def on_unmount(self) -> None:
-        for partial in self.downloads.values():
-            with suppress(OSError):
-                partial.unlink()
+        for download in self.downloads.values():
+            shutil.rmtree(download.place, ignore_errors=True)
         if self.client:
             self.client.close()
 
@@ -215,25 +229,40 @@ class DSpaceTui(App[None]):
         (await self.search_screen()).find(**what)
 
     def open_item(self, item: DSpaceObject) -> None:
-        self.push_screen(ItemScreen(item, tab=self.tab))
+        behind, screen = self.screen, ItemScreen(item, tab=self.tab)
+
+        def come_back(_: None) -> None:
+            if screen.changed and isinstance(behind, ServerScreen):
+                behind.action_reload()
+
+        self.push_screen(screen, come_back)
 
     def download(self, file: DSpaceBitstream) -> None:
         """Save a file. It goes on when the person leaves the item."""
-        if file.uuid not in self.downloads:
-            folder = user_downloads_path()
-            destination = free_path(folder if folder.is_dir() else Path.cwd(), file.name or "")
-            # Under another name until it is complete, so that nobody opens half of a file
-            self.downloads[file.uuid] = destination.with_name(f"{destination.name}.part")
-            self.run_worker(self._download(file, destination))
-
-    async def _download(self, file: DSpaceBitstream, destination: Path) -> None:
-        partial = self.downloads[file.uuid]
+        if file.uuid in self.downloads:
+            return
+        folder = user_downloads_path()
+        folder = folder if folder.is_dir() else Path.cwd()
         try:
-            await self.ask(self.client.download_bitstream, file, partial)
+            # Somewhere else until it is complete, so that nobody opens half of a file
+            place = Path(tempfile.mkdtemp(prefix=".dspace-tui-", dir=folder))
+        except OSError as problem:
+            self.notify(str(problem), title="Not downloaded", severity="error", markup=False)
+            return
+        self.downloads[file.uuid] = Download(place)
+        self.run_worker(self._download(file, folder))
+
+    async def _download(self, file: DSpaceBitstream, folder: Path) -> None:
+        download = self.downloads[file.uuid]
+        try:
+            partial = await self.ask(
+                self.client.download_bitstream, file, download.place / "file", progress=download.show_progress
+            )
+            destination = free_path(folder, file.name or "")
             partial.rename(destination)
         except (ServerProblem, OSError) as problem:
-            partial.unlink(missing_ok=True)
             self.notify(str(problem), title="Not downloaded", severity="error", markup=False)
         else:
             self.notify(str(destination), title="Downloaded", markup=False)
         del self.downloads[file.uuid]
+        shutil.rmtree(download.place, ignore_errors=True)

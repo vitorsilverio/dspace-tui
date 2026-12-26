@@ -133,7 +133,11 @@ class Editor(ModalScreen[bool]):
         self.action_save()
 
     def say(self, text: str, style: str = "$foreground 60%") -> None:
-        self.query_one(".message", Static).update(Content.styled(text, style))
+        message = self.query_one(".message", Static)
+        message.update(Content.styled(text, style))
+        if text:
+            # It is under the fields, which can be more than what fits in the window
+            self.call_after_refresh(message.scroll_visible, animate=False)
 
     def action_leave(self) -> None:
         def leave(sure: bool | None) -> None:

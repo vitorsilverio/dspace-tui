@@ -39,8 +39,12 @@ app asks for one and shows the servers that you used before.
 - **Reviews:** take one, look at the item and its files, and approve it, send it back with a reason, edit it, rate it or
   choose the reviewer. It depends on what the step of the workflow lets you do.
 - **Items:** what they are about, all their metadata, and their files, to download.
+- **Content administration:** press `e` on an item, a collection or a community to edit its metadata, files and permissions,
+  to move, hide, withdraw or delete it, or to create something in it. You only see what the server lets you do.
 
 ![The search, with its filters and a preview](https://raw.githubusercontent.com/vitorsilverio/dspace-tui/main/docs/search.png)
+
+![The metadata of an item, to edit](https://raw.githubusercontent.com/vitorsilverio/dspace-tui/main/docs/metadata.png)
 
 ![A submission, with what is still missing](https://raw.githubusercontent.com/vitorsilverio/dspace-tui/main/docs/submission.png)
 
@@ -52,6 +56,7 @@ app asks for one and shows the servers that you used before.
 | `n` `p` | Next and previous page |
 | `tab` | Go to the next box |
 | `escape` | Go back |
+| `e` | Manage an item, a collection or a community |
 | `a` | Start a submission, in My DSpace |
 | `u` | Add a file to a submission |
 | `ctrl+s` | Save what you write, or send the submission |
@@ -90,7 +95,7 @@ git clone https://github.com/vitorsilverio/dspace-tui
 cd dspace-tui
 poetry install
 poetry run dspace-tui
-poetry run pytest            # offline, against a small simulated server
+poetry run pytest -n auto    # offline, against a small simulated server
 poetry run pytest -m demo    # read-only, on demo.dspace.org
 poetry run pytest -m server  # on a local DSpace, see below
 poetry run ruff check .

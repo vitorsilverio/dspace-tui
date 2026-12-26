@@ -34,11 +34,12 @@ quick to use as bpytop. Follow these rules whether you are a person or a coding 
 ## Every change is tested
 | Tests | Command | What they are for |
 | --- | --- | --- |
-| Unit | `poetry run pytest` | What the screens show and do, against the simulated server in `tests/conftest.py`. No network |
+| Unit | `poetry run pytest -n auto` | What the screens show and do, against the simulated server in `tests/conftest.py`. No network |
 | Demo | `poetry run pytest -m demo` | That it opens real content on [demo.dspace.org](https://demo.dspace.org) |
 | Server | `poetry run pytest -m server` | Everything on a disposable DSpace in Docker. The README says how to start it |
 
-- `tests/depositing.py` is the part of the simulated server for submissions and reviews.
+- `tests/depositing.py` is the part of the simulated server for submissions and reviews, and `tests/managing.py` the one for
+  the administration of the content.
 - Test through the interface, with the keys that a person presses. See `run_test` in Textual.
 - The simulated server only knows what we told it. Copy its answers from a real one, and don't call something done until it
   ran on a real one.
@@ -63,6 +64,10 @@ quick to use as bpytop. Follow these rules whether you are a person or a coding 
   written, so that a refusal or a login that ran out loses nothing. `Question` comes before what can't be undone.
 - `src/dspace_tui/mine.py`, `submission.py`, `fields.py` and `review.py`: the submissions and reviews of who is logged in, the
   form, the ways to fill in each kind of field, and the decision of the reviewer.
+- `src/dspace_tui/manage.py`, `metadata.py`, `files.py` and `policies.py`: changing the content. `allowed` asks the server
+  what the user may do with an object, and the menus only have that. Before a value is replaced or removed, it is read again,
+  so that nobody overwrites what someone else wrote meanwhile.
+- `src/dspace_tui/rows.py`: the list of names with their values that these screens and the submission form have.
 - `src/dspace_tui/servers.py`, `home.py`, `search.py`, `communities.py` and `item.py`: one for each screen. `details.py` is
   the text about an item that some of them show.
 - `src/dspace_tui/images.py`: the thumbnails, with the optional extra `images`. Without it, nothing else may change.
@@ -72,7 +77,7 @@ quick to use as bpytop. Follow these rules whether you are a person or a coding 
 ```
 poetry run ruff format .
 poetry run ruff check .
-poetry run pytest
+poetry run pytest -n auto
 poetry run python scripts/check_licenses.py
 ```
 - Work on a branch, and open a pull request to `main` with the milestone of its version. Don't stack pull requests. The
