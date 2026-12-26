@@ -72,7 +72,8 @@ async def test_follows_a_process_until_it_ends(server, terminal, running, monkey
         await until(here, lambda: "Recent submissions" in here.text)
         await here.app.log_in(lambda client: client.login(*WHO))
         await here.pilot.press("5")
-        here.app.screen.query_one("#sections").highlighted = 6
+        sections = here.app.screen.query_one("#sections")
+        sections.highlighted = [section.name for section in here.app.screen.sections].index("Processes")
         await until(here, lambda: "curate #3" in here.text)
         here.app.screen.query_one("#records").focus()
         await here.pilot.press("enter")

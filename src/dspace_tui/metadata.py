@@ -11,6 +11,7 @@ from textual.widgets import OptionList
 from textual.widgets import TextArea
 
 from dspace_tui import objects
+from dspace_tui.checks import is_virtual
 from dspace_tui.connection import ServerProblem
 from dspace_tui.connection import metadata_fields
 from dspace_tui.dialogs import Editor
@@ -24,11 +25,6 @@ from dspace_tui.manage import update
 from dspace_tui.manage import values_in
 from dspace_tui.rows import FormList
 from dspace_tui.rows import Row
-
-
-def is_virtual(value: Metadata) -> bool:
-    """Whether it comes from an item that is related to this one."""
-    return (value.authority or "").startswith("virtual::")
 
 
 class ValueEditor(Editor):

@@ -18,6 +18,7 @@ from textual.widgets.tree import TreeNode
 from dspace_tui import batch
 from dspace_tui import objects
 from dspace_tui import roles
+from dspace_tui.checkup import CheckupScreen
 from dspace_tui.connection import ServerProblem
 from dspace_tui.connection import every
 from dspace_tui.details import Details
@@ -49,6 +50,7 @@ MANAGE = {
     "canManagePolicies": "Permissions…",
     "roles": "Roles: administrators, reviewers…",
     "waiting": "What waits to enter it…",
+    "check": "Check its metadata…",
     "harvest": "Copy items from another repository…",
     "canDelete": "Delete it…",
 }
@@ -270,7 +272,7 @@ class CommunitiesScreen(ServerScreen):
         may |= {"harvest"} if obj and obj.type == "collection" and "administratorOf" in self.may else set()
         may |= {"top"} if self.is_administrator else set()
         # The server only shows the submissions of the others to who administers all of it
-        may |= {"waiting"} if obj and self.is_administrator else set()
+        may |= {"waiting", "check"} if obj and self.is_administrator else set()
         choices = {name: label for name, label in MANAGE.items() if name in may}
         if obj and "administratorOf" in self.may:
             # Before the last one, which is to delete it
@@ -301,6 +303,8 @@ class CommunitiesScreen(ServerScreen):
                 self.app.push_screen(roles.RolesScreen(obj, "communities", self.may))
             case "waiting":
                 self.app.push_screen(WaitingScreen("communities", scope=obj))
+            case "check":
+                self.app.push_screen(CheckupScreen(obj, "communities"))
             case "harvest":
                 self.app.push_screen(HarvestScreen(obj, "communities"), lambda _: self.action_reload())
             case "canDelete":

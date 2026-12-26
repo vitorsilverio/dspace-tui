@@ -105,6 +105,8 @@ class FakeDSpace:
         if query.get("configuration") == ["supervision"]:
             waiting, facets = self.queue.search(query)
             return self.page_of(waiting, query, facets)
+        if query.get("configuration") == ["administrativeView"]:
+            return self.page_of(self.all_with(query), query, [])
         words = query.get("query")
         if words and ("relation." in words[0] or "search." in words[0]):
             found = [item for item in found if entities.matches(item, words[0])]
@@ -121,6 +123,19 @@ class FakeDSpace:
                 reverse=order.lower() == "desc",
             )
         return self.page_of(found, query, self.facets(found))
+
+    def all_with(self, query: dict[str, list[str]]) -> list[dict]:
+        """The items that have, or don't have, the fields in the words of a search. The order is the one they are in."""
+        [words] = query["query"]
+        found = self.items
+        if scope := query.get("scope"):
+            found = [item for item in found if item["uuid"] in self.inside.get(scope[0], [])]
+        for sign, name in re.findall(r"(-?)([\w.]+):\[\* TO \*\]", words):
+            found = [item for item in found if (name in item["metadata"]) != bool(sign)]
+        if "dateIssued" in words:
+            dates = {item["uuid"]: item["metadata"]["dc.date.issued"][0]["value"] for item in found}
+            found = [item for item in found if not re.match(r"(1[5-9]|20)\d\d", dates[item["uuid"]])]
+        return found
 
     @staticmethod
     def configuration(query: dict[str, list[str]]) -> dict:
@@ -155,6 +170,7 @@ class FakeDSpace:
         authors = Counter(author for item in items for author in self.authors(item))
         metadata = [item["metadata"] for item in items]
         dates = [some["dc.date.issued"][0]["value"] for some in metadata if "dc.date.issued" in some]
+        dates = [date for date in dates if date[:4].isdigit()]
         decades = Counter(f"{date[:3]}0" for date in dates)
         kinds = Counter(item["entityType"] for item in items if item["entityType"])
         found = {kind: (count, f"{kind},equals") for kind, count in kinds.most_common()}
@@ -422,6 +438,7 @@ def folder(tmp_path, monkeypatch):
     """Keeps the settings and the downloads of the tests away from the ones of the person."""
     monkeypatch.setattr("dspace_tui.settings.user_config_path", lambda *args, **kwargs: tmp_path / "config")
     monkeypatch.setattr("dspace_tui.item.user_downloads_path", lambda: tmp_path)
+    monkeypatch.setattr("dspace_tui.changes.user_data_path", lambda *args, **kwargs: tmp_path / "data")
     return tmp_path
 
 

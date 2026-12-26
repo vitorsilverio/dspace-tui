@@ -92,6 +92,11 @@ quick to use as bpytop. Follow these rules whether you are a person or a coding 
 - `src/dspace_tui/entities.py`: the kinds of items, what is related to an item and where the values from other items lead.
 - `src/dspace_tui/waiting.py`: the submissions of everyone that wait, in a `SearchScreen` of their own, and what to do with
   many of them. The search says little about each one, so the rest comes after the list is there.
+- `src/dspace_tui/checks.py`: what can be wrong in a value, and what it should be. It only suggests what has one right answer.
+- `src/dspace_tui/changes.py`: changing the metadata of many items. What an item had is in a file before the server is told,
+  and nothing changes when the value is not the one that the person saw. Whatever changes many items goes through here.
+- `src/dspace_tui/checkup.py`: the screens of the check-up. `do_each` of `manage.py` does something with many things, one at a
+  time, and can stop in the middle.
 - `src/dspace_tui/images.py`: the thumbnails, with the optional extra `images`. Without it, nothing else may change.
 - `src/dspace_tui/styles.tcss`: the looks.
 

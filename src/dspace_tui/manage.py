@@ -14,6 +14,7 @@ from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal
 from textual.content import Content
+from textual.widget import Widget
 from textual.widgets import Footer
 from textual.widgets import Input
 from textual.widgets import OptionList
@@ -174,6 +175,42 @@ class Confirmation(Editor):
         if self.query_one(Input).value.strip().lower() != self.WORD:
             raise ValueError(f"Type {self.WORD}, or press escape to leave it as it is.")
         await self.app.change(self.do)
+
+
+async def do_each(
+    screen: ServerScreen,
+    widget: Widget,
+    things: Sequence[Any],
+    do: Callable[[Any], Awaitable[Any]],
+    done: str,
+    goes_on: Callable[[], bool] = lambda: True,
+) -> list[Any]:
+    """Change many things, each of them with a ``title``. The answer is the ones that were done.
+
+    It does one at a time, so that it can stop when the person asks, or when the login runs out.
+    """
+    good, bad = [], []
+    for number, thing in enumerate(things, 1):
+        if not goes_on():
+            break
+        if len(things) > 1:
+            widget.border_subtitle = f"{number:,} of {len(things):,}"
+        try:
+            await screen.app.change(do, thing)
+        except LoginEnded:
+            bad.append("Your login ran out.")
+            break
+        except ServerProblem as problem:
+            bad.append(f"{thing.title}: {problem}")
+        else:
+            good.append(thing)
+    if good:
+        text = f"{len(good):,} of {len(things):,}" if len(things) > 1 else good[0].title
+        screen.notify(text, title=done, markup=False)
+    if bad:
+        text = "\n".join(bad[:3]) + (f"\nand {len(bad) - 3:,} more" if len(bad) > 3 else "")
+        screen.notify(text, title="Not done", severity="error", markup=False)
+    return good
 
 
 class ManageList(FormList):

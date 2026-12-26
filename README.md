@@ -44,6 +44,8 @@ app asks for one and shows the servers that you used before.
 - **Items:** what they are about, all their metadata, and their files, to download.
 - **Content administration:** press `e` on an item, a collection or a community to edit its metadata, files and permissions,
   to move, hide, withdraw or delete it, or to create something in it. You only see what the server lets you do.
+- **Metadata check-up:** what is missing in the items, and the spaces, accents, dates and numbers that are wrong. See each
+  value before and after, correct many at once, and undo it if you change your mind.
 - **People and groups:** press `5` for the users, the groups and who is in them, the metadata fields and schemas, and the file
   formats. In the tree, choose who administers, submits to and reviews each collection.
 - **System:** in the same tab, run the scripts of the server and follow what they write, see the health of each part, show an
@@ -95,6 +97,7 @@ The footer shows the other keys of each screen, and the mouse works too.
 | 0.7.0 | Integrations: quality assurance, suggestions, COAR Notify, ORCID and OAI |
 | 0.8.0 | People, projects and other kinds of items: what is related to each one, and searches in one kind |
 | 0.9.0 | What waits for a review: how long, for whom, and what to do about many of them at once |
+| 0.10.0 | Metadata check-up: what is missing or wrong in the items, corrected many at once, with a way back |
 | 1.0.0 | Everything that an administrator does in the web interface that makes sense in a terminal |
 
 The [milestones](https://github.com/vitorsilverio/dspace-tui/milestones) show what is done.
@@ -102,6 +105,9 @@ The [milestones](https://github.com/vitorsilverio/dspace-tui/milestones) show wh
 ## What it keeps
 The addresses of the servers that you used and the theme, in a small file in your settings folder. The app never writes a
 password or a login token to the disk, so you log in again each time that you open it.
+
+When you correct the metadata of many items, what they had goes to a file in the data folder of your user, so that you can
+undo it later.
 
 Logging out has two options, because DSpace ends all the sessions of a user at once: only here, or everywhere.
 

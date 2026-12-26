@@ -22,6 +22,7 @@ from textual.widgets.option_list import Option
 from dspace_tui import notify
 from dspace_tui import objects
 from dspace_tui import system
+from dspace_tui.checkup import Checkups
 from dspace_tui.connection import ServerProblem
 from dspace_tui.connection import every
 from dspace_tui.connection import metadata_fields
@@ -295,6 +296,7 @@ SECTIONS: list[Section] = [
     Schemas(),
     Formats(),
     Waiting(),
+    Checkups(),
     system.Processes(),
     system.Parts(),
     system.Alerts(),

@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 import pytest
 from conftest import log_in
 
-from dspace_tui.waiting import plain
+from dspace_tui.sheet import plain
 
 
 @pytest.fixture
