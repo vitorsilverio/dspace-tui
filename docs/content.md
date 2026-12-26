@@ -60,3 +60,4 @@ Press `3` for the tree, and `e` on a community or a collection.
   item, such as people and projects, also ask for the kind that a new collection has.
 - **Edit it** changes the same fields, and **All its metadata** any other.
 - **Delete it** also deletes everything inside, so the app asks you to type `delete`.
+- **Roles** says who [administers, submits, reads and reviews](administration.md#roles-in-a-community-or-a-collection).

@@ -207,7 +207,7 @@ class ManageScreen(ServerScreen):
         yield Footer()
 
     def on_mount(self) -> None:
-        self.query_one("#form").border_title = Content(f"{self.NAME}: {objects.title(self.obj)}")
+        self.show_title()
         self.query_one("#help").border_title = "Details"
         self.action_reload()
 
@@ -217,8 +217,13 @@ class ManageScreen(ServerScreen):
     async def load(self) -> None:
         """Ask the server for what it has, and show it."""
 
+    def show_title(self) -> None:
+        self.query_one("#form").border_title = Content(f"{self.NAME}: {objects.title(self.obj)}")
+
     def show_rows(self, rows: Sequence[Row], empty: str = "") -> None:
         """Show what there is, or a sentence when there is nothing."""
+        # What it is about can have another name now
+        self.show_title()
         widget = self.query_one("#form", FormList)
         if any(not row.is_heading for row in rows):
             widget.show(rows)

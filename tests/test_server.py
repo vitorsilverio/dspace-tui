@@ -344,3 +344,128 @@ async def test_manages_the_content(terminal, tmp_path):
         await here.settle()
         assert "Rivers" not in here.text
         assert "Test community" in here.text
+
+
+async def find(here, text: str) -> None:
+    """Look for something in a list of the administration, and open it."""
+    await here.press("f")
+    here.app.screen.query_one("#find").value = text
+    await here.pilot.pause(0.5)
+    await here.settle()
+    await here.point("#records", text)
+
+
+async def fill_boxes(here, **values) -> None:
+    for name, new in values.items():
+        here.app.screen.query_one(f"#{name}").value = new
+    await here.press("ctrl+s")
+
+
+@pytest.fixture
+def clean():
+    """Takes out what a test that failed left behind, before and after."""
+
+    def take_out() -> None:
+        with DSpaceClient(SERVER) as client:
+            client.login("admin@example.org", "admin")
+            for person in client.find_epeople("zuri@example.org").objects:
+                client.delete_eperson(person)
+            for group in client.find_eperson_groups("Zebra keepers").objects:
+                client.delete_eperson_group(group)
+            for schema in list(client.iterate(client.get_metadata_schemas(size=100))):
+                if schema.prefix == "zebra":
+                    client.delete_metadata_schema(schema)
+            for one in list(client.iterate(client.get_bitstream_formats(size=100))):
+                if one.shortDescription == "Zebra pattern":
+                    client.delete_bitstream_format(one)
+
+    take_out()
+    yield
+    take_out()
+
+
+async def test_manages_people_and_registries(terminal, clean):
+    async with terminal(SERVER) as here:
+        with DSpaceClient(SERVER) as client:
+            client.login("admin@example.org", "admin")
+            await log_in(here, "admin@example.org", "admin")
+            await here.press("5", "enter", "a")
+            await fill_boxes(here, first="Zuri", last="Tester", email="zuri@example.org")
+            assert "Person: Zuri Tester" in here.text
+            await here.press("escape", "a")
+            await fill_boxes(here, first="Other", last="Zuri", email="zuri@example.org")
+            assert "already belongs to someone" in here.text
+            await here.press("escape", "up", "enter")
+            await find(here, "zuri@example.org")
+            await here.press("enter")
+            person = client.find_eperson_by_email("zuri@example.org")
+            await here.press("enter")
+            await fill_boxes(here, last="Zebra", login=False)
+            assert "Person: Zuri Zebra" in here.text
+            assert not client.get_eperson(person).canLogIn
+            await here.press("escape")
+
+            await here.point("#sections", "Groups")
+            await here.press("enter", "a")
+            await fill_boxes(here, name="Zebra keepers", description="For the tests")
+            await here.press("a", "enter")
+            await here.type("zuri")
+            await here.pilot.pause(0.5)
+            await here.settle()
+            await here.press("enter", "enter")
+            assert "zuri@example.org" in here.text
+            [group] = client.get_eperson_memberships(person).objects
+            assert group.name == "Zebra keepers"
+            await here.press("escape")
+
+            # The group administers a collection
+            await here.press("3")
+            await go_to(here, "Test community")
+            await here.press("space")
+            await go_to(here, "Test collection")
+            await choose(here, "Roles")
+            await here.press("enter", "enter")
+            assert "Administrators of Test collection" in here.text
+            await here.press("a", "down", "enter")
+            await here.type("Zebra")
+            await here.pilot.pause(0.5)
+            await here.settle()
+            await here.press("enter", "enter", "escape")
+            assert "1 in the group" in here.text
+            await here.press("delete", "up", "enter")
+            assert "1 in the group" not in here.text
+            await here.press("escape")
+
+            await here.press("5")
+            for name, about in (("Zebra keepers", "Groups"), ("Zuri Zebra", "People")):
+                await here.point("#sections", about)
+                await find(here, name)
+                await here.press("delete", "up", "enter")
+            assert client.find_eperson_by_email("zuri@example.org") is None
+            assert not client.find_eperson_groups("Zebra keepers").objects
+
+            await here.point("#sections", "Metadata schemas")
+            await here.press("enter", "a")
+            await fill_boxes(here, prefix="zebra", namespace="http://example.org/zebra/")
+            await here.point("#sections", "Metadata fields")
+            await here.press("enter", "a")
+            await fill_boxes(here, name="zebra.stripes.count", note="How many")
+            await find(here, "zebra.stripes.count")
+            await here.press("enter")
+            await fill_boxes(here, note="How many it has")
+            assert "How many it has" in here.text
+            await here.press("delete", "up", "enter")
+            await here.point("#sections", "Metadata schemas")
+            await find(here, "zebra")
+            await here.press("delete", "up", "enter")
+            assert "zebra" not in [schema.prefix for schema in client.iterate(client.get_metadata_schemas())]
+
+            await here.point("#sections", "File formats")
+            await here.press("enter", "a")
+            await fill_boxes(here, name="Zebra pattern", mimetype="application/x-zebra", extensions="zbr, zebra")
+            await find(here, "Zebra pattern")
+            await here.press("enter")
+            await fill_boxes(here, support="SUPPORTED")
+            assert "zbr, zebra" in here.text
+            await here.press("delete", "up", "enter")
+            assert here.notices[-1] == "Zebra pattern was deleted"

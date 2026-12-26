@@ -33,6 +33,8 @@ class FormList(ServerList):
 
     BINDINGS = [Binding("enter", "select", "Fill in")]
     LABEL = 26
+    # Which part of the width they may take
+    SHARE = 1 / 3
 
     def __init__(self, **kwargs: Any):
         super().__init__(**kwargs)
@@ -71,7 +73,7 @@ class FormList(ServerList):
         problem = (f"✕ {row.problem}", "$text-error") if row.problem else ""
         if row.is_heading:
             return Content.assemble("" if first else "\n", (row.label, "bold $text-accent"), "  ", problem)
-        width = min(self.LABEL, room // 3)
+        width = min(self.LABEL, int(room * self.SHARE))
         star = " *" if row.mandatory else ""
         label = Content.styled(row.label, "$foreground 60%").truncate(width - len(star), ellipsis=True)
         label = Content.assemble(label, (star, "$text-accent")).pad_right(max(width - label.cell_length - len(star), 0))

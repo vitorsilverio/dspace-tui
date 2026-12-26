@@ -1,4 +1,5 @@
 # dspace-tui
+[![Version](https://img.shields.io/pypi/v/dspace-tui)](https://pypi.org/project/dspace-tui/)
 [![CI](https://github.com/vitorsilverio/dspace-tui/actions/workflows/ci.yml/badge.svg)](https://github.com/vitorsilverio/dspace-tui/actions/workflows/ci.yml)
 
 Explore and manage any [DSpace](https://dspace.org) repository from the terminal. It works with DSpace 7 or later, through
@@ -41,6 +42,8 @@ app asks for one and shows the servers that you used before.
 - **Items:** what they are about, all their metadata, and their files, to download.
 - **Content administration:** press `e` on an item, a collection or a community to edit its metadata, files and permissions,
   to move, hide, withdraw or delete it, or to create something in it. You only see what the server lets you do.
+- **People and groups:** press `5` for the users, the groups and who is in them, the metadata fields and schemas, and the file
+  formats. In the tree, choose who administers, submits to and reviews each collection.
 
 ![The search, with its filters and a preview](https://raw.githubusercontent.com/vitorsilverio/dspace-tui/main/docs/search.png)
 
@@ -50,7 +53,7 @@ app asks for one and shows the servers that you used before.
 
 | Key | What it does |
 | --- | --- |
-| `1` `2` `3` `4` | Home, search, communities and My DSpace |
+| `1` `2` `3` `4` `5` | Home, search, communities, My DSpace and the administration |
 | `/` | Type a search |
 | `enter` | Open what is under the cursor |
 | `n` `p` | Next and previous page |
@@ -75,7 +78,7 @@ The footer shows the other keys of each screen, and the mouse works too.
 | 0.3.0 | Submissions and review |
 | 0.4.0 | Content administration: communities, collections, items, files and their permissions |
 | 0.4.1 | Animations while things load, with several requests at the same time |
-| 0.5.0 | Users, groups, metadata fields and file formats |
+| 0.5.0 | Users, groups, roles, metadata fields and file formats |
 | 0.6.0 | System administration: processes, import and export, curation, reports, statistics, audit, health and alerts |
 | 0.7.0 | Integrations: quality assurance, suggestions, COAR Notify, ORCID and OAI |
 | 1.0.0 | Everything that an administrator does in the web interface that makes sense in a terminal |

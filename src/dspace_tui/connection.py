@@ -8,6 +8,7 @@ from collections.abc import Callable
 from collections.abc import Iterable
 from concurrent.futures import Future
 from concurrent.futures import ThreadPoolExecutor
+from operator import attrgetter
 from pathlib import Path
 from typing import Any
 from typing import TypeVar
@@ -18,6 +19,7 @@ from dspace import AsyncDSpaceClient
 from dspace import DSpaceAddressError
 from dspace import DSpaceApiError
 from dspace import DSpaceAuthenticationError
+from dspace import DSpaceMetadataField
 from dspace import DSpaceResponsePage
 from dspace import DSpaceSessionExpiredError
 
@@ -68,6 +70,11 @@ async def every(client: AsyncDSpaceClient, first: Awaitable[DSpaceResponsePage])
     return [one async for one in client.iterate(await first)]
 
 
+async def metadata_fields(client: AsyncDSpaceClient) -> list[DSpaceMetadataField]:
+    """Every metadata field, in the order of the names."""
+    return sorted(await every(client, client.get_metadata_fields(size=100)), key=attrgetter("full_name"))
+
+
 async def together(function: Callable[[Any], Awaitable[T]], things: Iterable[Any]) -> list[T | Exception]:
     """Call a function with each thing, several at the same time, and wait for all.
 
@@ -96,6 +103,9 @@ async def ask(function: Callable[..., Awaitable[T]], *args: Any, **kwargs: Any) 
     """Call a method of dspace-client. Whatever goes wrong becomes a ServerProblem."""
     try:
         return await function(*args, **kwargs)
+    except ServerProblem:
+        # It is a sentence for a person already
+        raise
     except DSpaceSessionExpiredError as error:
         raise LoginEnded(explain(error)) from error
     except DSpaceApiError as error:

@@ -23,6 +23,7 @@ from textual.widget import Widget
 
 from dspace_tui.account import AccountScreen
 from dspace_tui.account import LoginScreen
+from dspace_tui.admin import AdminScreen
 from dspace_tui.communities import CommunitiesScreen
 from dspace_tui.connection import LoginEnded
 from dspace_tui.connection import LoginNeeded
@@ -59,7 +60,13 @@ THEME = Theme(
     panel="#1d2732",
     dark=True,
 )
-TABS = {"home": HomeScreen, "search": SearchScreen, "communities": CommunitiesScreen, "mine": MyDSpaceScreen}
+TABS = {
+    "home": HomeScreen,
+    "search": SearchScreen,
+    "communities": CommunitiesScreen,
+    "mine": MyDSpaceScreen,
+    "admin": AdminScreen,
+}
 
 
 @dataclass
@@ -146,7 +153,7 @@ class DSpaceTui(App[None]):
     def action_go(self, tab: str) -> None:
         if tab == "mine" and self.session is None:
             self.push_screen(LoginScreen())
-        else:
+        elif tab != "admin" or (self.session and self.session.is_administrator):
             self.switch_mode(self.tabs[tab])
 
     async def ask(self, function: Callable[..., Awaitable[T]], *args: Any, **kwargs: Any) -> T:
@@ -224,6 +231,8 @@ class DSpaceTui(App[None]):
         When a login only ran out, they stay on the screen, and go on after the next login of the same person.
         """
         user = self.session.user if self.session else None
+        if self.tab == "admin" and not (self.session and self.session.is_administrator):
+            await self.switch_mode(self.tabs["home"])
         if user == self.owner:
             return
         was_open, had_owner, old = self.tab == "mine", self.owner is not None, self.tabs["mine"]

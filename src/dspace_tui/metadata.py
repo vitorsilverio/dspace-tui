@@ -1,6 +1,5 @@
 """All the metadata of an object, to change any of it."""
 
-from dspace import DSpaceMetadataSchema
 from dspace import DSpaceObject
 from dspace import Metadata
 from dspace import MetadataPatch
@@ -13,9 +12,7 @@ from textual.widgets import TextArea
 
 from dspace_tui import objects
 from dspace_tui.connection import ServerProblem
-from dspace_tui.connection import every
-from dspace_tui.connection import none_failed
-from dspace_tui.connection import together
+from dspace_tui.connection import metadata_fields
 from dspace_tui.dialogs import Editor
 from dspace_tui.dialogs import Question
 from dspace_tui.manage import NOT_NOW
@@ -84,20 +81,8 @@ class ValueEditor(Editor):
 
     async def load_names(self) -> None:
         """The names of all the fields, so that the suggestions come at once."""
-        client = self.app.client
-
-        async def names(schema: DSpaceMetadataSchema) -> list[str]:
-            fields = await every(client, client.get_metadata_fields(schema.prefix, size=100))
-            return [
-                ".".join(part for part in (schema.prefix, field.element, field.qualifier) if part) for field in fields
-            ]
-
-        async def ask() -> list[str]:
-            schemas = await every(client, client.get_metadata_schemas(size=100))
-            return sorted(name for found in none_failed(await together(names, schemas)) for name in found)
-
         try:
-            self.names = await self.app.ask(ask)
+            self.names = [one.full_name for one in await self.app.ask(metadata_fields, self.app.client)]
         except ServerProblem as problem:
             self.say(str(problem), "$text-error")
         else:

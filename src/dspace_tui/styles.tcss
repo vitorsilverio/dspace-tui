@@ -71,6 +71,11 @@ Input.box:focus { background-tint: $background 0%; }
 Tree { background: $background; }
 Tree:focus { background-tint: $background 0%; }
 
+/* Administration */
+#sections { width: 24; }
+#find { height: 3; }
+#records { height: 1fr; }
+
 /* Servers */
 ServersScreen { align: center middle; }
 #servers { width: 70; max-width: 95%; height: auto; }

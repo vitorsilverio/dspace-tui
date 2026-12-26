@@ -3,7 +3,9 @@
 from collections.abc import Awaitable
 from collections.abc import Callable
 from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from dspace import DSpaceObject
 from textual.app import ComposeResult
@@ -16,6 +18,7 @@ from textual.widgets import DirectoryTree
 from textual.widgets import Footer
 from textual.widgets import Input
 from textual.widgets import OptionList
+from textual.widgets import Select
 from textual.widgets import Static
 from textual.widgets import TextArea
 from textual.widgets.option_list import Option
@@ -305,3 +308,65 @@ class FileChooser(ModalScreen[Path | None]):
 
     def on_directory_tree_file_selected(self, event: DirectoryTree.FileSelected) -> None:
         self.dismiss(event.path)
+
+
+@dataclass(frozen=True)
+class Box:
+    """One of the things that a form asks for."""
+
+    label: str
+    value: str | bool = ""
+    # What can be chosen, with how it reads
+    options: dict[str, str] | None = None
+    hint: str = ""
+    required: bool = False
+
+
+class Form(Editor):
+    """A few things to fill in at once. What the server answered is in ``saved``."""
+
+    def __init__(
+        self, title: str, boxes: dict[str, Box], send: Callable[[dict[str, Any]], Awaitable[Any]], hint: str = ""
+    ):
+        super().__init__(title, hint)
+        self.boxes = boxes
+        self.send = send
+        self.saved: Any = None
+
+    def compose_fields(self) -> ComposeResult:
+        for name, box in self.boxes.items():
+            choices = {True: "Yes", False: "No"} if isinstance(box.value, bool) else box.options
+            if choices:
+                options = [(Content(label), value) for value, label in choices.items()]
+                widget = Select(options, allow_blank=False, value=box.value, id=name, classes="box")
+            else:
+                widget = Input(box.value, placeholder=box.hint, id=name, classes="box", select_on_focus=False)
+            widget.border_title = Content(box.label)
+            yield widget
+
+    def on_mount(self) -> None:
+        self.start = self.written
+
+    @property
+    def written(self) -> dict[str, Any]:
+        found = {name: self.query_one(f"#{name}").value for name in self.boxes}
+        return {name: value.strip() if isinstance(value, str) else value for name, value in found.items()}
+
+    @property
+    def changed(self) -> bool:
+        return self.written != self.start
+
+    def submitted(self) -> None:
+        # Enter goes to the next one, and saves in the last
+        if self.focused is self.query_one(f"#{list(self.boxes)[-1]}"):
+            self.action_save()
+        else:
+            self.focus_next()
+
+    async def save(self) -> None:
+        written = self.written
+        for name, box in self.boxes.items():
+            if box.required and not written[name]:
+                self.query_one(f"#{name}").focus()
+                raise ValueError(f"{box.label} is missing.")
+        self.saved = await self.app.change(self.send, written)

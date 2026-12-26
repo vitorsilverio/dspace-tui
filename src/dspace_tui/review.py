@@ -27,6 +27,7 @@ from dspace_tui.dialogs import Question
 from dspace_tui.dialogs import Writing
 from dspace_tui.item import FileList
 from dspace_tui.item import ItemScreen
+from dspace_tui.people import find_people
 from dspace_tui.submission import SubmissionScreen
 from dspace_tui.submission import item_of
 from dspace_tui.widgets import ServerList
@@ -233,7 +234,7 @@ class ReviewScreen(ItemScreen):
 
         async def find(text: str) -> list[DSpaceObject]:
             if not group:
-                return (await self.client.find_epeople(text, size=50)).objects
+                return (await find_people(self.client, text))[0]
             people = (await self.client.get_group_members(group, size=100)).objects
             return [person for person in people if text.lower() in f"{person.name} {person.email}".lower()]
 
