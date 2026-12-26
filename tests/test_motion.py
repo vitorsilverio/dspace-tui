@@ -2,10 +2,12 @@
 
 import asyncio
 
+import pytest
 from textual.color import Color
 from textual.color import Gradient
 
 from dspace_tui import motion
+from dspace_tui.connection import connect
 from dspace_tui.motion import Skeleton
 
 
@@ -70,11 +72,27 @@ async def test_a_title_that_changes_on_the_way_stays(server, terminal):
 
 async def test_numbers_and_meters_grow_to_what_they_are(server, terminal):
     async with terminal(server.url, moving=True) as here:
-        await until(here, lambda: here.app.screen.counted == 1)
+        await until(here, lambda: here.app.screen.query_one("#repository").counted == 1)
         await until(here, lambda: here.app.screen.query_one("#dates").grown == 1)
         await here.pilot.pause()
         assert "25 items" in here.text
         assert "█" in here.text
+
+
+@pytest.mark.parametrize("seconds", [0, 0.05, 0.1, 0.2, 0.4])
+async def test_closing_while_things_move(server, terminal, seconds):
+    async with terminal(server.url, moving=True) as here:
+        await here.app.run_action("reload", here.app.screen)
+        await asyncio.sleep(seconds)
+    # An animation that goes on after its widget is gone would raise its error here
+
+
+async def test_changing_the_server_while_things_move(server, terminal):
+    async with terminal(server.url, moving=True) as here:
+        await here.app.run_action("reload", here.app.screen)
+        await here.app.use(*await connect(server.url))
+        await here.settle()
+        await until(here, lambda: "25 items" in here.text)
 
 
 async def test_nothing_moves_when_the_person_turned_it_off(server, terminal):

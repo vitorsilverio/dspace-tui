@@ -1,6 +1,7 @@
 """The home page: what the repository is, what is in it and what came in last."""
 
 from functools import partial
+from typing import Any
 
 from dspace import DSpaceResponsePage
 from dspace import Facet
@@ -22,24 +23,51 @@ from dspace_tui.widgets import ServerScreen
 from dspace_tui.widgets import TopBar
 
 
+class Repository(Static):
+    """Which server it is, and how much is in it."""
+
+    # How far the numbers are, from the old ones to the new
+    counted: reactive[float] = reactive(1.0, init=False)
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(markup=False, **kwargs)
+        self.counts: dict[str, int | None] = {}
+        self.before: dict[str, int | None] = {}
+
+    def draw(self) -> None:
+        info = self.app.client.api_info
+        parts = [
+            (objects.one_line(info.dspaceName), "bold $text-accent"),
+            f"\n{objects.one_line(info.dspaceVersion)}\n",
+            (objects.one_line(info.dspaceServer), "$foreground 60%"),
+            "\n\n",
+        ]
+        for name, count in self.counts.items():
+            old = self.before.get(name) or 0
+            shown = "?" if count is None else f"{round(old + (count - old) * self.counted):,}"
+            parts += [(shown, "bold $primary"), f" {name}   "]
+        self.update(Content.assemble(*parts))
+
+    def show(self, counts: dict[str, int | None]) -> None:
+        """The numbers go from the ones that were there to the new ones."""
+        self.before, self.counts = self.counts, counts
+        self.set_reactive(Repository.counted, 0.0)
+        self.animate("counted", 1.0, duration=0.8, easing="out_cubic")
+
+    def watch_counted(self) -> None:
+        self.draw()
+
+
 class HomeScreen(ServerScreen):
     """The home page."""
 
     AUTO_FOCUS = "#recent"
     RECENT = 20
 
-    # How far the numbers are, from the old ones to the new
-    counted: reactive[float] = reactive(1.0, init=False)
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.counts: dict[str, int | None] = {}
-        self.counts_before: dict[str, int | None] = {}
-
     def compose(self) -> ComposeResult:
         yield TopBar("home")
         with Horizontal(id="overview"):
-            yield Static(id="repository", classes="box", markup=False)
+            yield Repository(id="repository", classes="box")
             yield Columns(id="dates", classes="box")
         with Horizontal():
             yield ResultList(id="recent", classes="box")
@@ -62,34 +90,10 @@ class HomeScreen(ServerScreen):
         self.action_reload()
 
     def action_reload(self) -> None:
-        self.show_repository()
+        self.query_one("#repository", Repository).draw()
         self.start(self.load_recent(0), "recent")
         self.start(self.load_counts(), "counts")
         self.start(self.load_facets(), "facets")
-
-    def show_repository(self) -> None:
-        info = self.client.api_info
-        parts = [
-            (objects.one_line(info.dspaceName), "bold $text-accent"),
-            f"\n{objects.one_line(info.dspaceVersion)}\n",
-            (objects.one_line(info.dspaceServer), "$foreground 60%"),
-            "\n\n",
-        ]
-        for name, count in self.counts.items():
-            old = self.counts_before.get(name) or 0
-            shown = "?" if count is None else f"{round(old + (count - old) * self.counted):,}"
-            parts += [(shown, "bold $primary"), f" {name}   "]
-        self.query_one("#repository", Static).update(Content.assemble(*parts))
-
-    def show_counts(self, counts: dict[str, int | None]) -> None:
-        """The numbers go from the ones that were there to the new ones."""
-        self.counts_before, self.counts = self.counts, counts
-        self.set_reactive(HomeScreen.counted, 0.0)
-        self.animate("counted", 1.0, duration=0.8, easing="out_cubic")
-
-    def watch_counted(self) -> None:
-        if self.is_mounted:
-            self.show_repository()
 
     async def load_counts(self) -> None:
         client = self.client
@@ -105,8 +109,9 @@ class HomeScreen(ServerScreen):
                 raise pages[0]
             return pages
 
-        if pages := await self.fill(self.query_one("#repository"), count):
-            self.show_counts(
+        widget = self.query_one("#repository", Repository)
+        if pages := await self.fill(widget, count):
+            widget.show(
                 {
                     name: None if isinstance(page, Exception) else page.page.totalElements
                     for name, page in zip(ways, pages, strict=True)
