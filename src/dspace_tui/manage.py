@@ -45,10 +45,10 @@ FILE = {"dc.title": ("Name", False), "dc.description": ("Description", False)}
 NOT_NOW = "Someone else changed this while you were here. Go back to see how it is now."
 
 
-async def allowed(client: AsyncDSpaceClient, user: str, obj: DSpaceObject, *features: str) -> frozenset[str]:
-    """Which of the features the server lets a user do with an object."""
+async def allowed(client: AsyncDSpaceClient, user: str | None, obj: DSpaceObject, *features: str) -> frozenset[str]:
+    """Which of the features the server lets a user do with an object. Without a user it is for everyone."""
     found = await client.get_authorizations_of_objects([obj], user, list(features), size=len(features))
-    # The id has the user, the feature, the type and the object
+    # The id has the user, if any, the feature, the type and the object
     return frozenset(name for name in features if any(f"_{name}_" in f"_{one.id}_" for one in found.objects))
 
 

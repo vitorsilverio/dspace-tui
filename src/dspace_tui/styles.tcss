@@ -45,6 +45,7 @@ Input.box { height: 3; }
 Input.box:focus { background-tint: $background 0%; }
 
 /* Home */
+#alert { display: none; height: auto; padding: 0 1; background: $warning 25%; color: $text-warning; }
 #overview { height: 11; }
 #repository { width: 2fr; height: 100%; }
 #dates { width: 3fr; height: 100%; }
@@ -73,6 +74,13 @@ Tree:focus { background-tint: $background 0%; }
 
 /* Administration */
 #sections { width: 24; }
+#months { height: 14; }
+#counts CountList { width: 1fr; }
+#months { height: 14; }
+#counts CountList { width: 1fr; }
+#log { width: 3fr; }
+#output { height: auto; }
+ProcessScreen #form { width: 2fr; }
 #find { height: 3; }
 #records { height: 1fr; }
 
@@ -123,7 +131,7 @@ ObjectEditor TextArea { height: 6; }
 Editor OptionList, Finder OptionList { height: auto; max-height: 14; }
 
 Choice { align: center middle; }
-Choice OptionList { width: 50; max-width: 95%; height: auto; max-height: 90%; }
+Choice OptionList { width: 64; max-width: 95%; height: auto; max-height: 90%; }
 
 /* Less room: what matters less goes away */
 .-narrow {

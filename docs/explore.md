@@ -45,6 +45,7 @@ Press `enter` on an item to open it.
 - `m` shows all its metadata, and not only what people usually read.
 - `d` downloads the file with the cursor to your downloads folder. It never replaces a file that is there, and it goes on if
   you leave the item.
+- `t` shows how much it was [visited and downloaded](system.md#statistics).
 - `o` opens the page of the item in the browser, and `y` copies its address.
 
 ### Thumbnails

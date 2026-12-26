@@ -15,6 +15,7 @@ from textual.widgets import Footer
 from textual.widgets import Tree
 from textual.widgets.tree import TreeNode
 
+from dspace_tui import batch
 from dspace_tui import objects
 from dspace_tui import roles
 from dspace_tui.connection import ServerProblem
@@ -30,6 +31,7 @@ from dspace_tui.metadata import MetadataScreen
 from dspace_tui.motion import moves
 from dspace_tui.motion import spinner
 from dspace_tui.policies import PermissionsScreen
+from dspace_tui.statistics import StatisticsScreen
 from dspace_tui.widgets import ResultList
 from dspace_tui.widgets import ServerScreen
 from dspace_tui.widgets import TopBar
@@ -54,10 +56,12 @@ class CommunitiesScreen(ServerScreen):
     AUTO_FOCUS = "#tree"
     BINDINGS = [
         Binding("f", "find_inside", "Search inside"),
-        Binding("o", "browser", "Browser"),
         Binding("e", "manage", "Manage"),
+        Binding("t", "statistics", "Statistics"),
+        Binding("o", "browser", "Browser"),
         # They work here too, but the footer has no room for them
         Binding("r", "reload", "Reload", show=False),
+        Binding("l", "app.account", "Account", show=False),
         Binding("c", "app.servers", "Servers", show=False),
     ]
     SIZE = 20
@@ -225,6 +229,10 @@ class CommunitiesScreen(ServerScreen):
         if self.current:
             self.app.find_in(self.current)
 
+    def action_statistics(self) -> None:
+        if self.current:
+            self.app.push_screen(StatisticsScreen(self.current, "communities"))
+
     def action_browser(self) -> None:
         if self.current:
             self.open_in_browser(self.current)
@@ -239,7 +247,7 @@ class CommunitiesScreen(ServerScreen):
             await asyncio.sleep(self.PAUSE)
             # Without the answer there is nothing to manage, and the rest of the screen says what is wrong
             with suppress(ServerProblem):
-                features = {*(name for name in MANAGE if name.startswith("can")), *roles.FEATURES}
+                features = {*(name for name in MANAGE if name.startswith("can")), *roles.FEATURES, "administratorOf"}
                 self.may = await self.app.ask(allowed, self.client, session.user, obj, *features)
             self.refresh_bindings()
 
@@ -257,6 +265,10 @@ class CommunitiesScreen(ServerScreen):
         may |= {"roles"} if obj and roles.roles_of(obj, self.may) else set()
         may |= {"top"} if self.is_administrator else set()
         choices = {name: label for name, label in MANAGE.items() if name in may}
+        if obj and "administratorOf" in self.may:
+            # Before the last one, which is to delete it
+            last = {name: choices.pop(name) for name in ("canDelete",) if name in choices}
+            choices |= batch.actions_for(obj, self.app.session) | last
         self.app.push_screen(Choice(objects.title(obj) if obj else "Repository", choices), self.manage)
 
     def manage(self, chosen: str | None) -> None:
@@ -282,6 +294,8 @@ class CommunitiesScreen(ServerScreen):
                 self.app.push_screen(roles.RolesScreen(obj, "communities", self.may))
             case "canDelete":
                 self.delete(node)
+            case action if action in batch.ACTIONS:
+                batch.start(self, action, obj)
 
     async def create_collection(self, node: TreeNode) -> None:
         client = self.client

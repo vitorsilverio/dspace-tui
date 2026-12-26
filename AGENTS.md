@@ -44,7 +44,8 @@ quick to use as bpytop. Follow these rules whether you are a person or a coding 
 | Server | `poetry run pytest -m server` | Everything on a disposable DSpace in Docker. The README says how to start it |
 
 - `tests/depositing.py` is the part of the simulated server for submissions and reviews, `tests/managing.py` the one for the
-  administration of the content, and `tests/administering.py` the one for people, groups and registries.
+  administration of the content, `tests/administering.py` the one for people, groups and registries, and `tests/running.py` the
+  one for scripts, statistics and the state of the server.
 - Test through the interface, with the keys that a person presses. See `run_test` in Textual. The tests turn off what moves,
   and `terminal(..., moving=True)` turns it on.
 - The simulated server only knows what we told it. Copy its answers from a real one, and don't call something done until it
@@ -76,6 +77,11 @@ quick to use as bpytop. Follow these rules whether you are a person or a coding 
   so that nobody overwrites what someone else wrote meanwhile.
 - `src/dspace_tui/admin.py`: the tab of the administration. Each list is a `Section`, which finds, creates and deletes its
   things. `people.py` has the screens of a person and of a group, and `roles.py` the groups with a role in a collection.
+- `src/dspace_tui/sections.py` and `system.py`: what a `Section` is, and the ones about the server: processes, health, alert,
+  audit and reports. An `optional` one only shows up when the server has it.
+- `src/dspace_tui/processes.py` and `batch.py`: running a script and following its process, and what scripts do with an item, a
+  collection or a community.
+- `src/dspace_tui/statistics.py`: the visits and downloads.
 - `src/dspace_tui/rows.py`: the list of names with their values that these screens and the submission form have.
 - `src/dspace_tui/servers.py`, `home.py`, `search.py`, `communities.py` and `item.py`: one for each screen. `details.py` is
   the text about an item that some of them show.

@@ -25,6 +25,7 @@ from administering import Administering
 from depositing import Depositing
 from managing import TOP
 from managing import Managing
+from running import Running
 
 from dspace_tui.app import DSpaceTui
 
@@ -88,6 +89,7 @@ class FakeDSpace:
     depositing: Depositing = field(default_factory=Depositing)
     managing: Managing = field(default_factory=Managing)
     administering: Administering = field(default_factory=Administering)
+    running: Running = field(default_factory=Running)
     # Lets a test see the app while the server is still thinking
     ready: threading.Event = field(default_factory=threading.Event)
 
@@ -217,7 +219,7 @@ def server() -> Iterator[FakeDSpace]:
                 self.answer(500, {**ERROR, "status": 500, "error": "Broken", "message": "It broke"})
             else:
                 what = (method, path, parse_qs(query), body)
-                parts = (fake.administering, fake.depositing, fake.managing)
+                parts = (fake.running, fake.administering, fake.depositing, fake.managing)
                 self.answer(*next(filter(None, (part.answer(*what) for part in parts)), (404, b"")))
 
         def do_GET(self):
@@ -233,8 +235,9 @@ def server() -> Iterator[FakeDSpace]:
                 return
             if path != "/server/api":
                 fake.ready.wait(5)
-            status, body = (
-                fake.administering.answer("GET", path, parse_qs(query), b"")
+            status, body, *headers = (
+                fake.running.answer("GET", path, parse_qs(query), b"")
+                or fake.administering.answer("GET", path, parse_qs(query), b"")
                 or fake.depositing.answer("GET", path, parse_qs(query), b"")
                 or fake.managing.answer("GET", path, parse_qs(query), b"")
                 or fake.replies.get(path)
@@ -242,7 +245,7 @@ def server() -> Iterator[FakeDSpace]:
             )
             if isinstance(body, Callable):
                 body = body(parse_qs(query))
-            self.answer(status, body)
+            self.answer(status, body, *headers)
 
         def answer(self, status, body, headers=None):
             data = body if isinstance(body, bytes) else json.dumps(body).encode()
@@ -453,6 +456,14 @@ def administered(server, managed) -> Administering:
     collection["_links"]["workflowGroups"] = [{"href": f"{address}/{step}"} for step in steps]
     server.administering.start(collection, managed.objects["core/communities/community-1"])
     return server.administering
+
+
+@pytest.fixture
+def running(server, managed, administered) -> Running:
+    """The simulated server with scripts, processes and what an administrator sees of the system."""
+    managed.may |= {"administratorOf"}
+    server.running.start()
+    return server.running
 
 
 @pytest.fixture

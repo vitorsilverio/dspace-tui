@@ -3,6 +3,8 @@
 import base64
 import os
 import time
+from datetime import date
+from datetime import timedelta
 
 import pytest
 from dspace import DSpaceClient
@@ -469,3 +471,116 @@ async def test_manages_people_and_registries(terminal, clean):
             assert "zbr, zebra" in here.text
             await here.press("delete", "up", "enter")
             assert here.notices[-1] == "Zebra pattern was deleted"
+
+
+async def collection_of_tests(here) -> None:
+    await here.press("3")
+    await go_to(here, "Test community")
+    if "Test collection" not in here.text:
+        await here.press("space")
+    await go_to(here, "Test collection")
+    await here.pilot.pause(0.3)
+    await here.settle()
+
+
+async def test_runs_scripts_on_the_content(terminal, folder, tmp_path):
+    async with terminal(SERVER) as here:
+        with DSpaceClient(SERVER) as client:
+            client.login("admin@example.org", "admin")
+            await log_in(here, "admin@example.org", "admin")
+
+            # The metadata goes out, changes in a spreadsheet and comes back
+            await collection_of_tests(here)
+            await choose(here, "Export the metadata")
+            await here.press("enter")
+            assert "The script has completed" in here.text
+            await here.press("enter")
+            [table] = folder.glob("*.csv")
+            text = table.read_text(encoding="utf-8")
+            assert "Zebrafish study 03" in text
+            (tmp_path / "changed.csv").write_text(text.replace("study 03", "study number three"), encoding="utf-8")
+            await here.press("escape", "5")
+            await here.point("#sections", "Processes")
+            await here.press("enter", "a")
+            await here.type("metadata-import")
+            await here.pilot.pause(0.5)
+            await here.settle()
+            await here.press("enter", "enter")
+            await fill_boxes(here, p_f=str(tmp_path / "changed.csv"))
+            assert "Zebrafish study number three" in here.text
+            assert "metadata-import" in here.text
+            await here.press("delete", "up", "enter")
+            assert "was deleted" in here.notices[-1]
+
+            # The items go out in a ZIP file, which another collection takes
+            community = next(
+                one for one in client.iterate(client.get_top_communities()) if one.name == "Test community"
+            )
+            other = client.create_collection({"dc.title": "Other zebras"}, community)
+            await here.press("3", "r")
+            await collection_of_tests(here)
+            await choose(here, "Export it with its files")
+            await fill_boxes(here, migrate=True)
+            assert "The script has completed" in here.text
+            await here.press("enter")
+            [archive] = folder.glob("*.zip")
+            await here.press("escape")
+            await go_to(here, "Other zebras")
+            await here.pilot.pause(0.3)
+            await here.settle()
+            await choose(here, "Import items")
+            await fill_boxes(here, file=str(archive))
+            assert client.search(scope=other, dso_type="item").page.totalElements == 0
+            await here.press("escape")
+            await choose(here, "Import items")
+            await fill_boxes(here, file=str(archive), check=False)
+            assert "The script has completed" in here.text
+            await here.press("escape", "r")
+            await go_to(here, "Other zebras")
+            await here.pilot.pause(0.3)
+            await here.settle()
+            assert "Zebrafish study" in here.text
+
+            # Nobody opens the files before a date
+            day = date.today() + timedelta(days=30)
+            await choose(here, "Change who can open its files")
+            await fill_boxes(here, who="embargo", date=str(day))
+            assert "The script has completed" in here.text
+            [striped] = [
+                hit.object
+                for hit in client.search(scope=other, dso_type="item", size=50).hits
+                if hit.object.name == "Zebrafish study 21"
+            ]
+            [originals] = [one for one in client.get_item_bundles(striped).objects if one.name == "ORIGINAL"]
+            [file] = client.get_bundle_bitstreams(originals).objects
+            assert [policy.startDate for policy in client.get_resource_policies(file).objects] == [day]
+
+
+async def test_shows_how_the_system_is(terminal):
+    async with terminal(SERVER) as here:
+        with DSpaceClient(SERVER) as client:
+            client.login("admin@example.org", "admin")
+            await log_in(here, "admin@example.org", "admin")
+            await here.press("5")
+            await here.point("#sections", "Health")
+            await here.press("enter")
+            assert "Database" in here.text
+            await here.press("enter")
+            assert "Java version" in here.text
+            await here.press("escape")
+
+            await here.point("#sections", "Alert")
+            await here.press("enter", "a")
+            await fill_boxes(here, message="The zebras are asleep", active=True, until="2999-01-31 18:00")
+            assert "The zebras are asleep" in here.text
+            await here.press("1", "r")
+            assert "⚠ The zebras are asleep" in here.text
+            await here.press("5", "a")
+            await fill_boxes(here, active=False, until="")
+            assert not client.get_active_alerts().objects
+
+            await here.press("1", "t")
+            assert "The most visited items" in here.text
+            await here.press("escape", "enter", "t")
+            assert "Statistics: Zebrafish" in here.text
+            assert "Downloads" in here.text

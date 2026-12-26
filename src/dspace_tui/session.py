@@ -4,6 +4,7 @@ import asyncio
 from dataclasses import dataclass
 
 from dspace import AsyncDSpaceClient
+from dspace import DSpaceApiError
 
 from dspace_tui import objects
 from dspace_tui.connection import every
@@ -30,11 +31,21 @@ class Session:
     groups: tuple[str, ...]
     # The names of the PERMISSIONS
     may: frozenset[str]
+    # The names of the scripts of the server that they can run
+    scripts: frozenset[str] = frozenset()
 
     @property
     def is_administrator(self) -> bool:
         """Whether there is something for them in the administration."""
         return bool({"administratorOf", "canManageGroups"} & self.may)
+
+
+async def find_scripts(client: AsyncDSpaceClient) -> frozenset[str]:
+    """The names of what the user can run on the server. Not having them is no reason to refuse a login."""
+    try:
+        return frozenset(script.name for script in await every(client, client.get_scripts(size=100)))
+    except DSpaceApiError:
+        return frozenset()
 
 
 async def read_session(client: AsyncDSpaceClient) -> Session | None:
@@ -43,8 +54,9 @@ async def read_session(client: AsyncDSpaceClient) -> Session | None:
     if user is None:
         return None
     site = (await client.get_sites()).objects[0]
-    groups, *rights = await asyncio.gather(
+    groups, scripts, *rights = await asyncio.gather(
         every(client, client.get_eperson_memberships(user, size=100)),
+        find_scripts(client),
         *(client.get_authorizations(site, user, name) for name in PERMISSIONS),
     )
     return Session(
@@ -53,4 +65,5 @@ async def read_session(client: AsyncDSpaceClient) -> Session | None:
         email=objects.one_line(user.email),
         groups=tuple(objects.one_line(group.name) for group in groups),
         may=frozenset(name for name, right in zip(PERMISSIONS, rights, strict=True) if right.objects),
+        scripts=scripts,
     )
