@@ -110,6 +110,9 @@ class History:
         self.what = what
         self.when = when
         self.edits: dict[str, Edit] = {}
+        # What was done besides the metadata, by its number
+        self.steps: dict[int, dict[str, Any]] = {}
+        self.many = 0
 
     @staticmethod
     def folder() -> Path:
@@ -138,9 +141,25 @@ class History:
         self.write({"dropped": item})
         self.edits.pop(item, None)
 
+    def did(self, step: str, title: str, item: str, what: dict[str, Any]) -> int:
+        """Something that is not only a change of values. The answer is its number."""
+        line = {"step": step, "title": title, "item": item, "with": what}
+        self.write(line)
+        self.many += 1
+        self.steps[self.many] = line
+        return self.many
+
+    def undid(self, number: int) -> None:
+        self.write({"undone": number})
+        self.steps.pop(number, None)
+
+    @property
+    def is_empty(self) -> bool:
+        return not self.edits and not self.steps
+
     def forget_if_empty(self) -> None:
         """Nothing was done, so there is nothing to undo."""
-        if not self.edits:
+        if self.is_empty:
             self.path.unlink(missing_ok=True)
 
     @classmethod
@@ -152,6 +171,13 @@ class History:
             for line in lines:
                 if "dropped" in line:
                     history.edits.pop(line["dropped"], None)
+                    continue
+                if "undone" in line:
+                    history.steps.pop(line["undone"], None)
+                    continue
+                if "step" in line:
+                    history.many += 1
+                    history.steps[history.many] = line
                     continue
                 changes = [
                     Change(one["field"], one["place"], Metadata(**{"value": None, **one["old"]}), one["new"])
@@ -166,7 +192,7 @@ class History:
     def all_of(cls, server: str) -> "list[History]":
         """The ones of a server with something to undo, the last one first."""
         found = (cls.load(path) for path in sorted(cls.folder().glob("*.jsonl"), reverse=True))
-        return [history for history in found if history and history.edits and history.server == server]
+        return [history for history in found if history and not history.is_empty and history.server == server]
 
 
 def by_item(changes: Iterable[tuple[str, Change]]) -> dict[str, list[Change]]:

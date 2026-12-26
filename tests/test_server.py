@@ -386,6 +386,77 @@ async def test_corrects_the_metadata(terminal, admin, mistakes):
         assert "Changes that you made" not in here.text
 
 
+@pytest.fixture
+def twins(admin):
+    """A thesis that is in two collections, as two items."""
+    community = admin.create_community({"dc.title": "Twins"})
+    found = []
+    for collection, title, subjects, files in (
+        ("Theses", "On stripes", ["Zebras"], ["thesis"]),
+        ("Old system", "ON STRIPES.", ["Zebras", "Horses"], ["thesis", "data"]),
+    ):
+        collection = admin.create_collection({"dc.title": collection}, community)
+        about = {"dc.title": title, "dc.contributor.author": "Zimmer, Zoe", "dc.date.issued": "2020"}
+        item = admin.create_item({**about, "dc.subject": subjects}, collection)
+        bundle = admin.create_bundle(item, "ORIGINAL")
+        for name in files:
+            admin.upload_bitstream(bundle, f"The {name}".encode(), name=f"{name}.txt")
+        found.append(item)
+    for _ in range(60):
+        if admin.search(dso_type="item", scope=community).page.totalElements == 2:
+            break
+        time.sleep(0.5)
+    yield found
+    admin.delete_community(community)
+
+
+async def test_makes_one_of_two_items(terminal, admin, twins):
+    def all_of(item) -> tuple:
+        now = admin.get_item(item)
+        fields = {
+            name: [value.value for value in now.metadata[name]] for name in now.metadata if "provenance" not in name
+        }
+        files = [
+            file.name
+            for bundle in admin.get_item_bundles(item).objects
+            for file in admin.get_bundle_bitstreams(bundle).objects
+        ]
+        return now.withdrawn, fields, files, [one.name for one in admin.get_item_mapped_collections(item).objects]
+
+    stays, goes = twins
+    before = [all_of(item) for item in twins]
+    async with terminal(SERVER, size=(150, 60)) as here:
+        await log_in(here, "admin@example.org", "admin")
+        await here.press("5")
+        await here.point("#sections", "Metadata check-up")
+        await here.point("#records", "Twins")
+        await here.press("enter")
+        await here.point("#form", "Read the items")
+        await here.press("enter")
+        await here.point("#form", "Items that may be the same")
+        await here.press("enter", "enter")
+        await here.point("#results", "On stripes")
+        await here.press("e", "ctrl+s", "up", "enter")
+        assert "No more items that may be the same." in here.text
+        withdrawn, fields, files, mapped = all_of(stays)
+        assert not withdrawn
+        assert (fields["dc.subject"], files, mapped) == (
+            ["Zebras", "Horses"],
+            ["thesis.txt", "data.txt"],
+            ["Old system"],
+        )
+        assert fields["dc.relation.replaces"] == before[1][1]["dc.identifier.uri"]
+        withdrawn, fields, files, _ = all_of(goes)
+        assert withdrawn
+        assert files == ["thesis.txt", "data.txt"]
+        assert fields["dc.relation.isreplacedby"] == before[0][1]["dc.identifier.uri"]
+
+        await here.press("escape")
+        await here.point("#form", "Joined On stripes")
+        await here.press("enter", "enter")
+        assert [all_of(item) for item in twins] == before
+
+
 async def test_manages_the_content(terminal, tmp_path):
     (tmp_path / "map.txt").write_text("a map")
     (tmp_path / "notes.txt").write_text("some notes")

@@ -439,6 +439,7 @@ def folder(tmp_path, monkeypatch):
     monkeypatch.setattr("dspace_tui.settings.user_config_path", lambda *args, **kwargs: tmp_path / "config")
     monkeypatch.setattr("dspace_tui.item.user_downloads_path", lambda: tmp_path)
     monkeypatch.setattr("dspace_tui.changes.user_data_path", lambda *args, **kwargs: tmp_path / "data")
+    monkeypatch.setattr("dspace_tui.same.user_data_path", lambda *args, **kwargs: tmp_path / "data")
     return tmp_path
 
 

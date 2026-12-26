@@ -40,8 +40,15 @@ from dspace_tui.manage import ManageList
 from dspace_tui.manage import ManageScreen
 from dspace_tui.manage import do_each
 from dspace_tui.motion import meter
+from dspace_tui.repeated import SAID
+from dspace_tui.repeated import RepeatedScreen
+from dspace_tui.repeated import undo_joining
 from dspace_tui.rows import FormList
 from dspace_tui.rows import Row
+from dspace_tui.same import Different
+from dspace_tui.same import Sketch
+from dspace_tui.same import find_groups
+from dspace_tui.same import sketch
 from dspace_tui.search import RelatedScreen
 from dspace_tui.sections import Record
 from dspace_tui.sections import Section
@@ -70,6 +77,7 @@ MISSING = {
     "A license or rights": ("dc.rights", "dc.rights.uri", "dc.rights.license"),
 }
 FILE = "A file"
+REPEATED_ITEMS = "Items that may be the same"
 UNREADABLE = "Dates out of the search"
 PER_PAGE = 100
 # How many titles a question shows
@@ -98,6 +106,8 @@ class Checkup:
         self.read: set[str] = set()
         # The problems of each check, by their ids
         self.problems: dict[str, dict[str, Problem]] = {name: {} for name in ABOUT}
+        # What tells whether two of the items are the same one
+        self.sketches: dict[str, Sketch] = {}
         # In how many items each field is
         self.fields: Counter[str] = Counter()
 
@@ -125,14 +135,21 @@ class Checkup:
     def add(self, item: DSpaceObject) -> None:
         """Look for problems in an item, which can be there from before."""
         if item.uuid in self.read:
-            for some in self.problems.values():
-                for uuid in [uuid for uuid, one in some.items() if one.item.uuid == item.uuid]:
-                    del some[uuid]
+            self.forget(item.uuid)
         else:
-            self.read.add(item.uuid)
             self.fields.update((item.metadata or {}).keys())
+        self.read.add(item.uuid)
+        self.sketches[item.uuid] = sketch(item)
         for name, problem in find_problems(item):
             self.problems[name][problem.uuid] = problem
+
+    def forget(self, item: str) -> None:
+        """The item is not there any more, or it is another one now."""
+        self.read.discard(item)
+        self.sketches.pop(item, None)
+        for some in self.problems.values():
+            for uuid in [uuid for uuid, one in some.items() if one.item.uuid == item]:
+                del some[uuid]
 
 
 async def count(client: AsyncDSpaceClient, query: str, scope: DSpaceObject | None) -> int:
@@ -340,6 +357,16 @@ class CheckupScreen(ManageScreen):
                 help=f"{about}\n\n{'Press enter to see them, with what they should be.' if found else ''}".strip(),
                 open=(lambda name=name: self.open_problems(name)) if found else None,
             )
+        groups = find_groups(checkup.sketches.values(), Different(self.client.api_info.dspaceServer).pairs)
+        many = sum(len(group.items) for group in groups)
+        widget.parts[REPEATED_ITEMS] = many / len(checkup.read)
+        yield Row(
+            REPEATED_ITEMS,
+            f"{len(groups):,} group{'s' * (len(groups) > 1)} with {many:,} items" if groups else "0",
+            help="Items with the same DOI, or with the same title, author and year. Press enter to compare them, and "
+            "to make one item of each group.",
+            open=(lambda: self.app.push_screen(RepeatedScreen(checkup, self.tab), self.come_back)) if groups else None,
+        )
         yield Row(
             "How much each field is used",
             f"{len(checkup.fields):,} fields",
@@ -357,6 +384,14 @@ class CheckupScreen(ManageScreen):
 
     def undo_row(self, history: History) -> Row:
         when = f"{datetime.fromisoformat(history.when):%Y-%m-%d %H:%M}"
+        if history.steps:
+            lines = [f"{SAID[step['step']]}: {step['title']}" for step in history.steps.values()]
+            return Row(
+                f"{when} · {history.what}",
+                f"{len(lines):,} step{'s' * (len(lines) > 1)}",
+                help="Press enter to undo it.\n\n" + "\n".join(some_of(lines)),
+                open=lambda: self.ask_undo_steps(history),
+            )
         many = len(history.edits)
         lines = [f"{edit.title}\n{summary(edit)}" for edit in list(history.edits.values())[:MOST_LINES]]
         return Row(
@@ -374,6 +409,31 @@ class CheckupScreen(ManageScreen):
             Question("Undo this change", text, "Undo it"),
             lambda sure: self.run_worker(self.undo_all(history, edits), group="change") if sure else None,
         )
+
+    def ask_undo_steps(self, history: History) -> None:
+        text = f"{history.what}\n\nEach item gets back what it had, and readers find again what was withdrawn."
+        self.app.push_screen(
+            Question("Undo this change", text, "Undo it"),
+            lambda sure: self.run_worker(self.undo_steps(history), group="change") if sure else None,
+        )
+
+    async def undo_steps(self, history: History) -> None:
+        """From the last one, because each step only makes sense after the one before it."""
+        items = {step["item"] for step in history.steps.values()}
+        self.is_undoing = True
+        self.refresh_bindings()
+        await undo_joining(self, self.query_one("#form"), history, lambda: self.is_undoing)
+        self.is_undoing = False
+        for uuid in items if self.checkup.read else ():
+            self.checkup.forget(uuid)
+            try:
+                item = await self.app.ask(self.client.get_item, uuid)
+            except ServerProblem as problem:
+                self.notify(str(problem), severity="error", markup=False)
+                break
+            if not item.withdrawn:
+                self.checkup.add(item)
+        self.action_reload()
 
     async def undo_all(self, history: History, edits: list[Edit]) -> None:
         async def do(edit: Edit) -> None:

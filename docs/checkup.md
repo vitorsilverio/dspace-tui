@@ -34,6 +34,8 @@ It only suggests what has one right answer. `03/04/2019` has none, because it ca
 
 **How much each field is used** has every field, with how many items have it.
 
+**Items that may be the same** has a [page of its own](repeated.md).
+
 ## Correct them
 ![The dates that are wrong, with what they should be](checkup-dates.png)
 
