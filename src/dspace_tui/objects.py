@@ -74,6 +74,13 @@ def added(item: DSpaceObject) -> str:
     return first(item, "dc.date.accessioned")[:10]
 
 
+def state(item: DSpaceObject) -> str:
+    """What is not usual about where the item is."""
+    if getattr(item, "withdrawn", False):
+        return "Withdrawn"
+    return "" if getattr(item, "discoverable", True) else "Not in the searches"
+
+
 def file_size(size: int | None) -> str:
     if size is None:
         return ""

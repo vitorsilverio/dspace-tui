@@ -1,12 +1,13 @@
 """What waits for the person who is logged in: their submissions, and the reviews that they can do."""
 
+from collections.abc import Awaitable
 from collections.abc import Callable
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from dspace import AsyncDSpaceClient
 from dspace import ClaimedTask
-from dspace import DSpaceClient
 from dspace import DSpaceCollection
 from dspace import DSpaceObject
 from dspace import PoolTask
@@ -22,6 +23,7 @@ from textual.widgets import Footer
 
 from dspace_tui import objects
 from dspace_tui.connection import ServerProblem
+from dspace_tui.connection import every
 from dspace_tui.connection import together
 from dspace_tui.details import Details
 from dspace_tui.dialogs import Finder
@@ -45,6 +47,11 @@ class Entry:
     color: str
     submission: Submission | None = None
     task: PoolTask | ClaimedTask | None = None
+
+    @property
+    def uuid(self) -> str:
+        """What tells it from the others. The item of a submission comes without its own."""
+        return f"submission {self.submission.id}" if self.submission else self.item.uuid
 
 
 class EntryList(ResultList):
@@ -139,16 +146,16 @@ class MyDSpaceScreen(ServerScreen):
     async def load(
         self,
         widget: EntryList,
-        find_page: Callable[[DSpaceClient, str, int, int], tuple[Sequence[Any], int]],
-        read: Callable[[DSpaceClient, Any], Entry],
+        find_page: Callable[[AsyncDSpaceClient, str, int, int], Awaitable[tuple[Sequence[Any], int]]],
+        read: Callable[[AsyncDSpaceClient, Any], Awaitable[Entry]],
         page: int,
         empty: str,
     ) -> int | None:
         client, user = self.client, self.app.session.user
 
-        def find() -> tuple[list[Entry], int]:
-            found, total = find_page(client, user, page, self.SIZE)
-            entries = together(lambda one: read(client, one), found)
+        async def find() -> tuple[list[Entry], int]:
+            found, total = await find_page(client, user, page, self.SIZE)
+            entries = await together(lambda one: read(client, one), found)
             problems = [entry for entry in entries if isinstance(entry, Exception)]
             if problems and len(problems) == len(entries):
                 raise problems[0]
@@ -203,9 +210,9 @@ class MyDSpaceScreen(ServerScreen):
             if collection:
                 self.start(self.create(collection), "create")
 
-        def find(text: str) -> list[DSpaceObject]:
+        async def find(text: str) -> list[DSpaceObject]:
             # Only the collections where the person may submit
-            page = self.client.find_authorized_collections(CollectionAction.SUBMIT, query=text or None, size=50)
+            page = await self.client.find_authorized_collections(CollectionAction.SUBMIT, query=text or None, size=50)
             return page.objects
 
         def label(collection: DSpaceObject) -> Content:
@@ -216,7 +223,7 @@ class MyDSpaceScreen(ServerScreen):
 
     async def create(self, collection: DSpaceCollection) -> None:
         try:
-            submission = await self.app.ask(self.client.create_submission, collection)
+            submission = await self.app.change(self.client.create_submission, collection)
         except ServerProblem as problem:
             self.notify(str(problem), title="Not started", severity="error", markup=False)
         else:
@@ -234,56 +241,51 @@ class MyDSpaceScreen(ServerScreen):
 
     async def delete(self, entry: Entry) -> None:
         try:
-            await self.app.ask(self.client.delete_submission, entry.submission)
+            await self.app.change(self.client.delete_submission, entry.submission)
         except ServerProblem as problem:
             self.notify(str(problem), title="Not deleted", severity="error", markup=False)
         self.start(self.load_submissions(self.query_one("#submissions", EntryList).page), "submissions")
 
 
-def find_submissions(
-    client: DSpaceClient, user: str, page: int, size: int
+async def find_submissions(
+    client: AsyncDSpaceClient, user: str, page: int, size: int
 ) -> tuple[Sequence[DSpaceObject | WorkspaceItem], int]:
     """The submissions of a user that are not finished, in the review and in the repository, as in the web interface."""
-    try:
-        found = client.search(configuration="workspace", page=page, size=size)
-    except ValueError:
-        # The index of the server can still have one that is gone, and then dspace-client 0.6 can't read the answer
-        found = client.get_eperson_submissions(user, page=page, size=size)
-        return found.objects, found.page.totalElements
+    found = await client.search(configuration="workspace", page=page, size=size)
     return [hit.object for hit in found.hits], found.page.totalElements
 
 
-def find_reviews(client: DSpaceClient, user: str, page: int, size: int) -> tuple[Sequence[PoolTask | ClaimedTask], int]:
+async def find_reviews(
+    client: AsyncDSpaceClient, user: str, page: int, size: int
+) -> tuple[Sequence[PoolTask | ClaimedTask], int]:
     """The reviews that a user took, and then the ones that they can take."""
-    claimed = list(client.iterate(client.get_claimed_tasks(user, size=100)))
+    claimed = await every(client, client.get_claimed_tasks(user, size=100))
     start = page * size - len(claimed)
     # The pages of the server start somewhere else, because of the ones that were taken
-    first = client.get_pool_tasks(user, page=max(start, 0) // size, size=size)
+    first = await client.get_pool_tasks(user, page=max(start, 0) // size, size=size)
     pool = first.objects
     if start % size and start > 0 and first.page.number + 1 < first.page.totalPages:
-        pool = [*pool, *client.get_pool_tasks(user, page=first.page.number + 1, size=size).objects]
+        pool = [*pool, *(await client.get_pool_tasks(user, page=first.page.number + 1, size=size)).objects]
     shown = claimed[page * size :] + pool[max(start, 0) % size :]
     return shown[:size], len(claimed) + first.page.totalElements
 
 
-def submission_entry(client: DSpaceClient, found: DSpaceObject | WorkspaceItem) -> Entry:
+async def submission_entry(client: AsyncDSpaceClient, found: DSpaceObject | WorkspaceItem) -> Entry:
     """A submission of the person, in any of its three states."""
     if found.type == "item":
         return Entry(found, "✓ In the repository", "$text-success")
     if found.type == "workflowitem":
-        submission = client.get_workflow_item(found.id)
-        return Entry(item_of(submission), "◔ In review", "$text-secondary", submission)
-    submission = client.get_submission(found.id)
-    missing = sum(len(error.paths) or 1 for error in submission.errors)
+        return Entry(item_of(found), "◔ In review", "$text-secondary", found)
+    missing = sum(len(error.paths) or 1 for error in found.errors)
     status = f"○ Not sent, {missing} missing" if missing else "○ Ready to send"
-    return Entry(item_of(submission), status, "$text-warning", submission)
+    return Entry(item_of(found), status, "$text-warning", found)
 
 
-def review_entry(client: DSpaceClient, task: PoolTask | ClaimedTask) -> Entry:
+async def review_entry(client: AsyncDSpaceClient, task: PoolTask | ClaimedTask) -> Entry:
     """A review that the person took or can take."""
     if isinstance(task, ClaimedTask):
         status, color = "● You are reviewing it", "$text-warning"
     else:
         status, color = "○ Waits for someone", "$text-secondary"
-    submission = client.get_task_workflow_item(task)
+    submission = await client.get_task_workflow_item(task)
     return Entry(item_of(submission), status, color, submission, task)

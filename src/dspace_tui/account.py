@@ -1,9 +1,10 @@
 """Logging in and out."""
 
+from collections.abc import Awaitable
 from collections.abc import Callable
 from urllib.parse import urlsplit
 
-from dspace import DSpaceClient
+from dspace import AsyncDSpaceClient
 from dspace import LoginMethod
 from textual.app import ComposeResult
 from textual.binding import Binding
@@ -17,6 +18,7 @@ from textual.widgets import Static
 
 from dspace_tui import objects
 from dspace_tui.connection import ServerProblem
+from dspace_tui.motion import Status
 from dspace_tui.session import PERMISSIONS
 
 METHODS = {"shibboleth": "Shibboleth", "oidc": "OpenID Connect", "orcid": "ORCID", "saml": "SAML"}
@@ -38,7 +40,7 @@ class LoginScreen(ModalScreen[None]):
             yield Input(placeholder="Email or user name", id="user-name", classes="box")
             yield Input(placeholder="Password", id="password", classes="box", password=True)
             yield OptionList(id="methods", classes="box", markup=False)
-            yield Static(classes="message", markup=False)
+            yield Status(classes="message")
         yield Footer()
 
     def on_mount(self) -> None:
@@ -51,7 +53,7 @@ class LoginScreen(ModalScreen[None]):
         self.run_worker(self.load_methods())
 
     async def load_methods(self) -> None:
-        self.say("Asking the server how to log in…")
+        self.query_one(".message", Status).wait("Asking the server how to log in…")
         try:
             methods = await self.app.ask(self.app.client.get_login_methods)
         except ServerProblem as problem:
@@ -74,7 +76,7 @@ class LoginScreen(ModalScreen[None]):
             self.say("This server has no way to log in from here.", "$text-error")
 
     def say(self, text: str, style: str = "$foreground 60%") -> None:
-        self.query_one(".message", Static).update(Content.styled(objects.clean(text), style))
+        self.query_one(".message", Status).say(objects.clean(text), style)
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         name, password = self.query_one("#user-name", Input), self.query_one("#password", Input)
@@ -94,11 +96,11 @@ class LoginScreen(ModalScreen[None]):
             lambda client: client.login_with_browser(method),
         )
 
-    def start(self, text: str, how: Callable[[DSpaceClient], None]) -> None:
-        self.say(text)
+    def start(self, text: str, how: Callable[[AsyncDSpaceClient], Awaitable[None]]) -> None:
+        self.query_one(".message", Status).wait(text)
         self.run_worker(self.log_in(how), group="login", exclusive=True)
 
-    async def log_in(self, how: Callable[[DSpaceClient], None]) -> None:
+    async def log_in(self, how: Callable[[AsyncDSpaceClient], Awaitable[None]]) -> None:
         try:
             await self.app.log_in(how)
         except ServerProblem as problem:
@@ -136,7 +138,7 @@ class AccountScreen(ModalScreen[None]):
                 ),
                 classes="box",
             )
-            yield Static(classes="message", markup=False)
+            yield Status(classes="message")
         yield Footer()
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
@@ -146,7 +148,7 @@ class AccountScreen(ModalScreen[None]):
         try:
             await self.app.log_out(everywhere)
         except ServerProblem as problem:
-            self.query_one(".message", Static).update(Content.styled(str(problem), "$text-error"))
+            self.query_one(".message", Status).say(str(problem), "$text-error")
         else:
             self.dismiss()
             self.app.run_worker(self.app.settle())

@@ -29,7 +29,7 @@ def prepare() -> None:
 
 
 def read(content: bytes) -> Any | None:
-    """Open a picture from the server, or None when it is not one. For use in the background."""
+    """Open a picture from the server, or None when it is not one. It takes a while, so it goes in a thread."""
     from PIL import Image
 
     try:

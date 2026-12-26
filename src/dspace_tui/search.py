@@ -70,7 +70,10 @@ class SearchScreen(ServerScreen):
     async def search(self, page: int = 0, focus: bool = False) -> None:
         """Show a page of what was asked, and optionally go to it."""
         results = self.query_one("#results", ResultList)
+        filters = self.query_one("#filters", FacetList)
+        self.begin(filters)
         found = await self.fill(results, self.client.search, page=page, size=self.SIZE, sort=self.sort, **self.asked())
+        self.end(filters, failed=found is None)
         if found is None:
             return
         items = [hit.object for hit in found.hits]

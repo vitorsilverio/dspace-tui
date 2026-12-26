@@ -1,23 +1,31 @@
 """Talking to a DSpace server without blocking the interface."""
 
 import asyncio
+import io
 import threading
+from collections.abc import Awaitable
 from collections.abc import Callable
 from collections.abc import Iterable
+from concurrent.futures import Future
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import Any
 from typing import TypeVar
 from urllib.parse import urlsplit
 
 import httpx
+from dspace import AsyncDSpaceClient
+from dspace import DSpaceAddressError
 from dspace import DSpaceApiError
 from dspace import DSpaceAuthenticationError
-from dspace import DSpaceClient
+from dspace import DSpaceResponsePage
 from dspace import DSpaceSessionExpiredError
 
 T = TypeVar("T")
 
 # Shorter than what dspace-client waits, because someone is looking at the screen
 TIMEOUT = 30
+AT_ONCE = 8
 
 
 class ServerProblem(Exception):
@@ -32,64 +40,62 @@ class LoginEnded(LoginNeeded):
     """The login ran out, or was ended somewhere else."""
 
 
-async def in_background(function: Callable[..., T], *args: Any, **kwargs: Any) -> T:
-    """Run a call that blocks while the interface goes on.
+class Threads(ThreadPoolExecutor):
+    """For the few things that asyncio still does in threads, such as finding a server by its name.
 
-    The thread is a daemon, unlike the ones of asyncio, so that leaving the app never waits for a slow server.
+    These are daemons, unlike the ones of asyncio, so that leaving the app never waits for them.
     """
-    loop = asyncio.get_running_loop()
-    future: asyncio.Future[T] = loop.create_future()
 
-    def finish(result: T | None, error: BaseException | None) -> None:
-        if future.cancelled():
-            return
-        if error is None:
-            future.set_result(result)
-        else:
-            future.set_exception(error)
+    def submit(self, function: Callable[..., T], /, *args: Any, **kwargs: Any) -> Future[T]:
+        future: Future[T] = Future()
 
-    def run() -> None:
-        result, error = None, None
-        try:
-            result = function(*args, **kwargs)
-        except Exception as raised:
-            error = raised
-        try:
-            loop.call_soon_threadsafe(finish, result, error)
-        except RuntimeError:
-            # The app is already closed, so nobody is waiting for the answer
-            pass
+        def run() -> None:
+            if not future.set_running_or_notify_cancel():
+                return
+            try:
+                result = function(*args, **kwargs)
+            except BaseException as error:
+                future.set_exception(error)
+            else:
+                future.set_result(result)
 
-    threading.Thread(target=run, daemon=True).start()
-    return await future
+        threading.Thread(target=run, daemon=True).start()
+        return future
 
 
-def together(function: Callable[..., T], things: Iterable[Any]) -> list[T | Exception]:
-    """Call a function with each of a few things at the same time, and wait for all. For use in the background.
+async def every(client: AsyncDSpaceClient, first: Awaitable[DSpaceResponsePage]) -> list[Any]:
+    """What is in a page and in all the ones after it."""
+    return [one async for one in client.iterate(await first)]
+
+
+async def together(function: Callable[[Any], Awaitable[T]], things: Iterable[Any]) -> list[T | Exception]:
+    """Call a function with each thing, several at the same time, and wait for all.
 
     What goes wrong takes the place of the answer.
     """
-    things = list(things)
-    answers: list[Any] = [None] * len(things)
+    # A few at a time, because an item can have hundreds of files
+    turn = asyncio.Semaphore(AT_ONCE)
 
-    def run(place: int, thing: Any) -> None:
-        try:
-            answers[place] = function(thing)
-        except Exception as error:
-            answers[place] = error
+    async def run(thing: Any) -> T:
+        async with turn:
+            return await function(thing)
 
-    threads = [threading.Thread(target=run, args=numbered, daemon=True) for numbered in enumerate(things)]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
+    return await asyncio.gather(*(run(thing) for thing in things), return_exceptions=True)
+
+
+def none_failed(answers: Iterable[T | Exception]) -> list[T]:
+    """The answers of ``together``, when each one is needed."""
+    answers = list(answers)
+    for answer in answers:
+        if isinstance(answer, Exception):
+            raise answer
     return answers
 
 
-async def ask(function: Callable[..., T], *args: Any, **kwargs: Any) -> T:
-    """Call a method of dspace-client in the background. Whatever goes wrong becomes a ServerProblem."""
+async def ask(function: Callable[..., Awaitable[T]], *args: Any, **kwargs: Any) -> T:
+    """Call a method of dspace-client. Whatever goes wrong becomes a ServerProblem."""
     try:
-        return await in_background(function, *args, **kwargs)
+        return await function(*args, **kwargs)
     except DSpaceSessionExpiredError as error:
         raise LoginEnded(explain(error)) from error
     except DSpaceApiError as error:
@@ -136,7 +142,11 @@ def complete(address: str) -> str:
     return address.removesuffix("/api")
 
 
-async def connect(address: str) -> tuple[DSpaceClient, str]:
+async def open_client(address: str) -> AsyncDSpaceClient:
+    return await AsyncDSpaceClient(address, timeout=TIMEOUT).connect()
+
+
+async def connect(address: str) -> tuple[AsyncDSpaceClient, str]:
     """Open a server by the address of its REST API or of its web interface. Also returns the address that worked."""
     address = complete(address)
     try:
@@ -147,24 +157,25 @@ async def connect(address: str) -> tuple[DSpaceClient, str]:
         raise ServerProblem("Type the address of a DSpace site, such as demo.dspace.org")
     for candidate in (address, f"{address}/server"):
         try:
-            return await in_background(DSpaceClient, candidate, timeout=TIMEOUT), candidate
+            return await open_client(candidate), candidate
         except (httpx.HTTPError, httpx.InvalidURL) as error:
             raise ServerProblem(explain(error) if isinstance(error, httpx.HTTPError) else str(error)) from error
-        except Exception:
+        except DSpaceAddressError:
             # Something answered, but not a DSpace. Another address of the same site may be the right one
             continue
-    if found := await in_background(_address_in_web_interface, address):
+    if found := await _address_in_web_interface(address):
         try:
-            return await in_background(DSpaceClient, found, timeout=TIMEOUT), found
+            return await open_client(found), found
         except Exception as error:
             raise ServerProblem(f"The REST API of this site, {found}, does not answer. {explain(error)}") from error
     raise ServerProblem("There is no DSpace 7 or later at this address.")
 
 
-def _address_in_web_interface(address: str) -> str | None:
+async def _address_in_web_interface(address: str) -> str | None:
     """The web interface has a file that says where its REST API is, for the browser to read."""
     try:
-        response = httpx.get(f"{address}/assets/config.json", timeout=TIMEOUT, follow_redirects=True)
+        async with httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=True) as browser:
+            response = await browser.get(f"{address}/assets/config.json")
         rest = response.raise_for_status().json()["rest"]
         scheme = "https" if rest["ssl"] else "http"
         found = f"{scheme}://{rest['host']}:{int(rest['port'])}/{rest['nameSpace'].strip('/')}"
@@ -172,3 +183,20 @@ def _address_in_web_interface(address: str) -> str | None:
         return None
     # A site that is safe should not lead to one that is not
     return None if address.startswith("https://") and scheme == "http" else found.replace(":443/", "/")
+
+
+class Upload(io.FileIO):
+    """A file that knows how much of it was read, to show how far its upload is."""
+
+    def __init__(self, path: Path):
+        super().__init__(path)
+        self.path = path
+        self.size = path.stat().st_size
+
+    @property
+    def part(self) -> float:
+        try:
+            return min(self.tell() / self.size, 1) if self.size else 1
+        except ValueError:
+            # It was closed just now
+            return 1

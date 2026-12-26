@@ -1,6 +1,9 @@
 """The communities and collections, as a tree."""
 
 import asyncio
+from collections.abc import Iterator
+from contextlib import suppress
+from functools import partial
 
 from dspace import DSpaceObject
 from rich.text import Text
@@ -14,10 +17,33 @@ from textual.widgets.tree import TreeNode
 
 from dspace_tui import objects
 from dspace_tui.connection import ServerProblem
+from dspace_tui.connection import every
 from dspace_tui.details import Details
+from dspace_tui.dialogs import Choice
+from dspace_tui.manage import COLLECTION
+from dspace_tui.manage import COMMUNITY
+from dspace_tui.manage import Confirmation
+from dspace_tui.manage import ObjectEditor
+from dspace_tui.manage import allowed
+from dspace_tui.metadata import MetadataScreen
+from dspace_tui.motion import moves
+from dspace_tui.motion import spinner
+from dspace_tui.policies import PermissionsScreen
 from dspace_tui.widgets import ResultList
 from dspace_tui.widgets import ServerScreen
 from dspace_tui.widgets import TopBar
+
+# What someone may do with a community or a collection, by the feature of the server that allows it. The other
+# two follow from being an administrator and from canEditMetadata
+MANAGE = {
+    "canCreateCommunities": "New community in it…",
+    "canCreateCollections": "New collection in it…",
+    "top": "New community at the top…",
+    "canEditMetadata": "Edit it…",
+    "metadata": "All its metadata…",
+    "canManagePolicies": "Permissions…",
+    "canDelete": "Delete it…",
+}
 
 
 class CommunitiesScreen(ServerScreen):
@@ -27,10 +53,24 @@ class CommunitiesScreen(ServerScreen):
     BINDINGS = [
         Binding("f", "find_inside", "Search inside"),
         Binding("o", "browser", "Browser"),
+        Binding("e", "manage", "Manage"),
+        # They work here too, but the footer has no room for them
+        Binding("r", "reload", "Reload", show=False),
+        Binding("c", "app.servers", "Servers", show=False),
     ]
     SIZE = 20
     # Long enough to go through the tree without asking for everything on the way
     PAUSE = 0.25
+
+    def __init__(self):
+        super().__init__()
+        # What the person may do with the selected one
+        self.may: frozenset[str] = frozenset()
+        # What was open in the tree, and where the cursor was, while it loads again
+        self.opened: set[str] = set()
+        self.selected: str | None = None
+        # Which one has the items that are on the screen
+        self.shown_in: str | None = None
 
     def compose(self) -> ComposeResult:
         yield TopBar("communities")
@@ -56,12 +96,28 @@ class CommunitiesScreen(ServerScreen):
         return node.data if node else None
 
     def action_reload(self) -> None:
+        self.remember()
         self.start(self.load_top(), "tree")
+
+    def remember(self) -> None:
+        """Keep how the tree is, for when it has other nodes."""
+
+        def inside(node: TreeNode) -> Iterator[TreeNode]:
+            for child in node.children:
+                yield child
+                yield from inside(child)
+
+        nodes = [node for node in inside(self.query_one("#tree", Tree).root) if node.data]
+        # Another reload may still be putting back what was open
+        self.opened |= {node.data.uuid for node in nodes if node.is_expanded}
+        self.opened -= {node.data.uuid for node in nodes if node.is_collapsed and node.children}
+        if self.current:
+            self.selected = self.current.uuid
 
     async def load_top(self) -> None:
         tree = self.query_one("#tree", Tree)
         client = self.client
-        found = await self.fill(tree, lambda: list(client.iterate(client.get_top_communities(size=100))))
+        found = await self.fill(tree, every, client, client.get_top_communities(size=100))
         if found is None:
             return
         tree.clear()
@@ -73,16 +129,25 @@ class CommunitiesScreen(ServerScreen):
         tree.move_cursor(tree.root.children[0])
 
     def add(self, parent: TreeNode, obj: DSpaceObject) -> None:
-        collection = obj.type == "collection"
+        node = parent.add(self.label(obj), data=obj, allow_expand=obj.type != "collection")
+        if obj.uuid in self.opened:
+            self.opened.discard(obj.uuid)
+            node.expand()
+        if obj.uuid == self.selected:
+            self.selected = None
+            # A node only has a line after the tree is drawn
+            self.call_after_refresh(self.query_one("#tree", Tree).move_cursor, node)
+
+    @staticmethod
+    def label(obj: DSpaceObject) -> Text:
         count = obj.archivedItemsCount
         # A plain string would be read for styles
-        label = Text.assemble(
-            "▪ " if collection else "",
+        return Text.assemble(
+            "▪ " if obj.type == "collection" else "",
             objects.title(obj),
             # Servers that don't count say -1
             (f"  {count:,}" if count >= 0 else "", "dim"),
         )
-        parent.add(label, data=obj, allow_expand=not collection)
 
     async def on_tree_node_expanded(self, event: Tree.NodeExpanded) -> None:
         if event.node.data and not event.node.children:
@@ -91,25 +156,35 @@ class CommunitiesScreen(ServerScreen):
     async def load_children(self, node: TreeNode) -> None:
         client = self.client
 
-        def children() -> list[DSpaceObject]:
-            return [
-                *client.iterate(client.get_subcommunities(node.data, size=100)),
-                *client.iterate(client.get_community_collections(node.data, size=100)),
-            ]
+        async def children() -> list[DSpaceObject]:
+            communities, collections = await asyncio.gather(
+                every(client, client.get_subcommunities(node.data, size=100)),
+                every(client, client.get_community_collections(node.data, size=100)),
+            )
+            return [*communities, *collections]
 
+        turning = self.set_interval(1 / 12, partial(self.turn, node), pause=not moves(self))
         try:
             found = await self.app.ask(children)
         except ServerProblem as problem:
             node.collapse()
             self.notify(str(problem), severity="error", markup=False)
             return
+        finally:
+            turning.stop()
+            node.set_label(self.label(node.data))
         for child in found:
             self.add(node, child)
         if not found:
             node.allow_expand = False
 
+    def turn(self, node: TreeNode) -> None:
+        """The spinner of a community that is opening."""
+        node.set_label(Text.assemble(self.label(node.data), (f"  {spinner()}", self.app.theme_variables["primary"])))
+
     def on_tree_node_highlighted(self, event: Tree.NodeHighlighted) -> None:
         self.query_one("#about", Details).show(event.node.data)
+        self.start(self.load_permissions(event.node.data), "permissions")
         if event.node.data:
             self.start(self.load_items(event.node.data), "items")
 
@@ -120,6 +195,10 @@ class CommunitiesScreen(ServerScreen):
     async def load_items(self, container: DSpaceObject, page: int = 0) -> None:
         await asyncio.sleep(self.PAUSE)
         widget = self.query_one("#inside", ResultList)
+        if container.uuid != self.shown_in:
+            # What is there is in another one, so it doesn't stay while this loads
+            self.filled.discard(widget)
+            self.shown_in = container.uuid
         found = await self.fill(
             widget,
             self.client.search,
@@ -147,3 +226,115 @@ class CommunitiesScreen(ServerScreen):
     def action_browser(self) -> None:
         if self.current:
             self.open_in_browser(self.current)
+
+    # Changing them
+
+    async def load_permissions(self, obj: DSpaceObject | None) -> None:
+        self.may = frozenset()
+        self.refresh_bindings()
+        session = self.app.session
+        if session and obj:
+            await asyncio.sleep(self.PAUSE)
+            # Without the answer there is nothing to manage, and the rest of the screen says what is wrong
+            with suppress(ServerProblem):
+                features = [name for name in MANAGE if name.startswith("can")]
+                self.may = await self.app.ask(allowed, self.client, session.user, obj, *features)
+            self.refresh_bindings()
+
+    @property
+    def is_administrator(self) -> bool:
+        session = self.app.session
+        return session is not None and "administratorOf" in session.may
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        return bool(self.may) or self.is_administrator if action == "manage" else True
+
+    def action_manage(self) -> None:
+        obj = self.current
+        may = self.may | ({"metadata"} if "canEditMetadata" in self.may else set())
+        may |= {"top"} if self.is_administrator else set()
+        choices = {name: label for name, label in MANAGE.items() if name in may}
+        self.app.push_screen(Choice(objects.title(obj) if obj else "Repository", choices), self.manage)
+
+    def manage(self, chosen: str | None) -> None:
+        node = self.query_one("#tree", Tree).cursor_node
+        obj = self.current
+        match chosen:
+            case "top":
+                self.create(None, "community")
+            case "canCreateCommunities":
+                self.create(node, "community")
+            case "canCreateCollections":
+                self.start(self.create_collection(node), "create")
+            case "canEditMetadata":
+                fields = COLLECTION if obj.type == "collection" else COMMUNITY
+                editor = ObjectEditor(f"Edit this {obj.type}", fields, obj)
+                self.app.push_screen(editor, lambda done: self.renew(node, editor.saved) if done else None)
+            case "metadata":
+                screen = MetadataScreen(obj, "communities")
+                self.app.push_screen(screen, lambda _: self.renew(node, screen.obj))
+            case "canManagePolicies":
+                self.app.push_screen(PermissionsScreen(obj, "communities"))
+            case "canDelete":
+                self.delete(node)
+
+    async def create_collection(self, node: TreeNode) -> None:
+        client = self.client
+        kinds: list[str] = []
+        # Only some repositories have different kinds of item
+        with suppress(ServerProblem):
+            found = await self.app.ask(every, client, client.get_entity_types(size=100))
+            kinds = [kind.label for kind in found if kind.label != "none"]
+        self.create(node, "collection", kinds)
+
+    def create(self, node: TreeNode | None, kind: str, kinds: list[str] | tuple[()] = ()) -> None:
+        """Ask for the metadata of a new one. Without a node, it goes to the top."""
+        client = self.client
+
+        async def send(metadata: dict[str, str]) -> DSpaceObject:
+            if kind == "collection":
+                return await client.create_collection(metadata, node.data)
+            return await client.create_community(metadata, node.data if node else None)
+
+        def created(done: bool | None) -> None:
+            if done:
+                self.start(self.load_again(node, editor.saved), "tree")
+
+        title = f"New {kind} in {objects.title(node.data)}" if node else "New community"
+        editor = ObjectEditor(title, COLLECTION if kind == "collection" else COMMUNITY, create=send, kinds=kinds)
+        self.app.push_screen(editor, created)
+
+    async def load_again(self, node: TreeNode | None, obj: DSpaceObject | None = None) -> None:
+        """Load what is in a community, or at the top, and put the cursor on one of them or on the community."""
+        self.remember()
+        if obj:
+            self.selected = obj.uuid
+        if node is None:
+            await self.load_top()
+            return
+        if obj is None:
+            self.query_one("#tree", Tree).move_cursor(node)
+        node.remove_children()
+        node.allow_expand = True
+        await self.load_children(node)
+        node.expand()
+
+    def renew(self, node: TreeNode, obj: DSpaceObject) -> None:
+        node.data = obj
+        node.set_label(self.label(obj))
+        if self.current is obj:
+            self.query_one("#about", Details).show(obj)
+
+    def delete(self, node: TreeNode) -> None:
+        obj = node.data
+        inside = "all the communities, collections and items in it" if obj.type == "community" else "all its items"
+        count = f" It has {obj.archivedItemsCount:,} items." if obj.archivedItemsCount > 0 else ""
+        text = f"{objects.title(obj)}\n\nIt is deleted with {inside}, and nobody can bring them back.{count}"
+        remove = self.client.delete_community if obj.type == "community" else self.client.delete_collection
+
+        def deleted(done: bool | None) -> None:
+            if done:
+                self.notify("It was deleted.")
+                self.start(self.load_again(None if node.parent.is_root else node.parent), "tree")
+
+        self.app.push_screen(Confirmation(f"Delete this {obj.type}", text, lambda: remove(obj)), deleted)

@@ -21,6 +21,14 @@ Konsole work. Press `ctrl+p` and look for *theme* to try others, also light ones
 
 A window of 80 columns by 24 lines is enough. Some boxes only appear in a larger one.
 
+## I don't want anything to move
+What is loading has a light that passes over it, and numbers and bars grow when they arrive. On a slow connection to another
+computer, or if you prefer a still screen, start the app like this:
+```
+TEXTUAL_ANIMATIONS=none dspace-tui
+```
+In PowerShell, run `$env:TEXTUAL_ANIMATIONS = "none"` first.
+
 ## `ctrl+s` freezes the terminal
 An old setting of some terminals uses it to stop the output. The app turns that off, but a program around it, such as `screen`,
 can have it on. Press `ctrl+q` to go on, and run `stty -ixon` before.

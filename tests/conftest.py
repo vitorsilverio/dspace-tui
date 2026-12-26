@@ -22,6 +22,8 @@ from urllib.parse import urlsplit
 import jwt
 import pytest
 from depositing import Depositing
+from managing import TOP
+from managing import Managing
 
 from dspace_tui.app import DSpaceTui
 
@@ -83,6 +85,7 @@ class FakeDSpace:
     tokens: set[str] = field(default_factory=set)
     token_lifetime: int = 1800
     depositing: Depositing = field(default_factory=Depositing)
+    managing: Managing = field(default_factory=Managing)
     # Lets a test see the app while the server is still thinking
     ready: threading.Event = field(default_factory=threading.Event)
 
@@ -191,6 +194,10 @@ def server() -> Iterator[FakeDSpace]:
             fake.requests.append(self.path)
             self.change("PATCH")
 
+        def do_PUT(self):
+            fake.requests.append(self.path)
+            self.change("PUT")
+
         def do_DELETE(self):
             fake.requests.append(self.path)
             self.change("DELETE")
@@ -207,7 +214,8 @@ def server() -> Iterator[FakeDSpace]:
             elif path in fake.broken:
                 self.answer(500, {**ERROR, "status": 500, "error": "Broken", "message": "It broke"})
             else:
-                self.answer(*(fake.depositing.answer(method, path, parse_qs(query), body) or (404, b"")))
+                what = (method, path, parse_qs(query), body)
+                self.answer(*(fake.depositing.answer(*what) or fake.managing.answer(*what) or (404, b"")))
 
         def do_GET(self):
             path, _, query = self.path.partition("?")
@@ -224,6 +232,7 @@ def server() -> Iterator[FakeDSpace]:
                 fake.ready.wait(5)
             status, body = (
                 fake.depositing.answer("GET", path, parse_qs(query), b"")
+                or fake.managing.answer("GET", path, parse_qs(query), b"")
                 or fake.replies.get(path)
                 or (404, b"Not found")
             )
@@ -334,6 +343,43 @@ def server() -> Iterator[FakeDSpace]:
     http.server_close()
 
 
+@pytest.fixture
+def managed(server) -> Managing:
+    """The simulated server for someone who may do everything with the content."""
+    managing = server.managing
+
+    def the(path: str) -> Any:
+        return server.replies[f"/server/api/{path}"][1]
+
+    managing.may = {
+        *("canCreateCommunities", "canCreateCollections", "canEditMetadata", "canManagePolicies", "canDelete"),
+        *("canManageBitstreamBundles", "canMakePrivate", "canMakeDiscoverable", "canMove", "withdrawItem"),
+    }
+    [community, empty] = the(TOP)["_embedded"]["communities"]
+    [collection] = the("core/collections")["_embedded"]["collections"]
+    drafts = dso("collection", "collection-2", 104, {"dc.title": ["Drafts"]}, archivedItemsCount=0)
+    for one in (community, empty):
+        managing.put(f"core/communities/{one['uuid']}", one, TOP)
+        managing.lists[f"core/communities/{one['uuid']}/subcommunities"] = []
+        managing.lists[f"core/communities/{one['uuid']}/collections"] = []
+    for one in (collection, drafts):
+        managing.put(f"core/collections/{one['uuid']}", one, "core/communities/community-1/collections")
+    managing.lists["core/collections/search/findSubmitAuthorized"] = [collection, drafts]
+    item = managing.put("core/items/item-25", server.items[24])
+    managing.collection_of["item-25"] = "collection-1"
+    bundles = "core/items/item-25/bundles"
+    for bundle in the(bundles)["_embedded"]["bundles"]:
+        managing.put(f"core/bundles/{bundle['uuid']}", bundle, bundles)
+        managing.lists[f"core/bundles/{bundle['uuid']}/bitstreams"] = []
+    [file] = the("core/bundles/ORIGINAL/bitstreams")["_embedded"]["bitstreams"]
+    other = dso("bitstream", "file-2", 0, {"dc.title": ["data.csv"]}, sizeBytes=20)
+    for one in (file, other):
+        managing.put(f"core/bitstreams/{one['uuid']}", one, "core/bundles/ORIGINAL/bitstreams")
+    managing.allow(item["uuid"], group="Anonymous")
+    managing.allow("file-1", group="Anonymous", startDate="2030-01-31", policyType="TYPE_CUSTOM")
+    return managing
+
+
 @pytest.fixture(autouse=True)
 def folder(tmp_path, monkeypatch):
     """Keeps the settings and the downloads of the tests away from the ones of the person."""
@@ -372,7 +418,7 @@ class Terminal:
             await self.settle()
 
     async def type(self, text: str) -> None:
-        await self.pilot.press(*({" ": "space", "\n": "enter"}.get(key, key) for key in text))
+        await self.pilot.press(*({" ": "space", "\n": "enter", "\t": "tab"}.get(key, key) for key in text))
 
     async def point(self, selector: str, text: str) -> None:
         """Put the cursor on the line of a list that has a text, as someone does with the arrows."""
@@ -399,13 +445,18 @@ def terminal():
     from contextlib import asynccontextmanager
 
     @asynccontextmanager
-    async def opened(address: str | None, size: tuple[int, int] = (150, 45)):
+    async def opened(
+        address: str | None, size: tuple[int, int] = (150, 45), moving: bool = False, settled: bool = True
+    ):
         app = DSpaceTui(address)
+        # The tests of what moves turn it on
+        app.animation_level = "full" if moving else "none"
         text = ""
         try:
             async with app.run_test(size=size) as pilot:
                 here = Terminal(app, pilot)
-                await here.settle()
+                if settled:
+                    await here.settle()
                 try:
                     yield here
                 except BaseException:

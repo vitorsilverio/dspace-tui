@@ -23,7 +23,7 @@ async def test_downloads_without_replacing_anything(server, terminal, folder):
         assert here.notices == [str(folder / "thesis (1).pdf")]
     assert (folder / "thesis.pdf").read_text() == "mine"
     assert (folder / "thesis (1).pdf").read_bytes() == b"x" * 1500
-    assert not list(folder.glob("*.part"))
+    assert not list(folder.glob(".dspace-tui-*"))
 
 
 async def test_a_download_that_fails_leaves_nothing_behind(server, terminal, folder):
@@ -53,7 +53,9 @@ async def test_closing_the_app_leaves_no_half_of_a_file(server, terminal, folder
         await here.press("enter")
         server.ready.clear()
         await here.pilot.press("d")
-        (folder / "thesis.pdf.part").write_text("half")
+        [download] = here.app.downloads.values()
+        (download.place / "file").write_text("half")
+        download.show_progress(4, 1500)
         await here.pilot.pause(0.3)
         assert "4 B" in here.text
     assert [path.name for path in folder.iterdir()] == ["config"]

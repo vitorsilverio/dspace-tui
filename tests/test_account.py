@@ -110,11 +110,11 @@ BROWSER = 'password realm="DSpace REST API", orcid realm="DSpace REST API", loca
 async def test_logs_in_through_the_browser(server, terminal, monkeypatch):
     server.login_methods = BROWSER
 
-    def in_browser(client, method):
+    async def in_browser(client, method):
         assert method == "orcid"
-        client.login("jane@example.org", "secret")
+        await client.login("jane@example.org", "secret")
 
-    monkeypatch.setattr("dspace.DSpaceClient.login_with_browser", in_browser)
+    monkeypatch.setattr("dspace.AsyncDSpaceClient.login_with_browser", in_browser)
     async with terminal(server.url) as here:
         await here.press("l")
         assert "ORCID" in here.text
@@ -125,10 +125,10 @@ async def test_logs_in_through_the_browser(server, terminal, monkeypatch):
 async def test_the_login_in_the_browser_needs_another_part(server, terminal, monkeypatch):
     server.login_methods = 'saml realm="DSpace REST API", location="https://example.org/saml"'
 
-    def in_browser(client, method):
+    async def in_browser(client, method):
         raise ImportError
 
-    monkeypatch.setattr("dspace.DSpaceClient.login_with_browser", in_browser)
+    monkeypatch.setattr("dspace.AsyncDSpaceClient.login_with_browser", in_browser)
     async with terminal(server.url) as here:
         await here.press("l")
         assert "Password" not in here.text

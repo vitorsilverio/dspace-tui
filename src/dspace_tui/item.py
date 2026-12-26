@@ -2,12 +2,14 @@
 
 import asyncio
 import re
+from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
 from dspace import DSpaceBitstream
 from dspace import DSpaceObject
+from dspace.content import CollectionAction
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal
@@ -20,13 +22,35 @@ from textual.widgets import Static
 from dspace_tui import images
 from dspace_tui import objects
 from dspace_tui.connection import ServerProblem
+from dspace_tui.connection import every
 from dspace_tui.details import Details
+from dspace_tui.dialogs import Choice
+from dspace_tui.dialogs import Finder
+from dspace_tui.dialogs import Question
+from dspace_tui.files import FilesScreen
 from dspace_tui.images import Picture
+from dspace_tui.manage import allowed
+from dspace_tui.manage import attempt
+from dspace_tui.metadata import MetadataScreen
+from dspace_tui.motion import meter
+from dspace_tui.policies import PermissionsScreen
 from dspace_tui.widgets import QUIET
 from dspace_tui.widgets import ServerList
 from dspace_tui.widgets import ServerScreen
 from dspace_tui.widgets import TopBar
-from dspace_tui.widgets import meter
+
+# What someone may do with an item, by the feature of the server that allows it
+MANAGE = {
+    "canEditMetadata": "Edit the metadata…",
+    "canManageBitstreamBundles": "Files…",
+    "canManagePolicies": "Permissions…",
+    "canMakePrivate": "Hide it from the searches",
+    "canMakeDiscoverable": "Show it in the searches",
+    "canMove": "Move it to another collection…",
+    "withdrawItem": "Withdraw it…",
+    "reinstateItem": "Put it back in the repository",
+    "canDelete": "Delete it…",
+}
 
 
 class FileList(ServerList):
@@ -65,6 +89,7 @@ class ItemScreen(ServerScreen):
     BINDINGS = [
         Binding("escape", "dismiss", "Back"),
         Binding("m", "metadata", "Metadata"),
+        Binding("e", "manage", "Manage"),
         Binding("o", "browser", "Browser"),
         Binding("y", "copy", "Copy link"),
         *QUIET,
@@ -75,6 +100,9 @@ class ItemScreen(ServerScreen):
         self.item = item
         self.tab = tab
         self.everything = False
+        self.may: frozenset[str] = frozenset()
+        # Whether the lists that have it are old now
+        self.changed = False
 
     def compose(self) -> ComposeResult:
         yield TopBar(self.tab)
@@ -93,9 +121,12 @@ class ItemScreen(ServerScreen):
         self.start(self.load_files(), "files")
         self.start(self.load_place(), "place")
         self.start(self.load_thumbnail(), "thumbnail")
+        self.start(self.load_permissions(), "permissions")
         self.set_interval(0.2, self.show_progress)
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action == "manage":
+            return bool(self.may)
         # An item gets its page when it enters the repository
         return bool(self.item.handle) if action in ("browser", "copy") else True
 
@@ -109,6 +140,15 @@ class ItemScreen(ServerScreen):
         self.start(self.load_files(), "files")
         self.start(self.load_place(), "place")
         self.start(self.load_thumbnail(), "thumbnail")
+        self.start(self.load_permissions(), "permissions")
+
+    async def load_permissions(self) -> None:
+        self.may = frozenset()
+        if session := self.app.session:
+            # Without the answer there is nothing to manage, and the rest of the screen says what is wrong
+            with suppress(ServerProblem):
+                self.may = await self.app.ask(allowed, self.client, session.user, self.item, *MANAGE)
+        self.refresh_bindings()
 
     async def load_thumbnail(self) -> None:
         # Most items have none, so nothing says that it is loading or that it failed
@@ -116,17 +156,19 @@ class ItemScreen(ServerScreen):
             with suppress(ServerProblem):
                 self.query_one("#thumbnail", Picture).show(await self.app.ask(self.find_thumbnail))
 
-    def find_thumbnail(self) -> Any:
-        thumbnail = self.client.get_item_thumbnail(self.item)
+    async def find_thumbnail(self) -> Any:
+        thumbnail = await self.client.get_item_thumbnail(self.item)
         # It is small when the repository made it, but someone can upload anything as a thumbnail
         if thumbnail is None or (thumbnail.sizeBytes or 0) > images.MOST_BYTES:
             return None
-        return images.read(self.client.get_bitstream_content(thumbnail))
+        content = await self.client.get_bitstream_content(thumbnail)
+        return await asyncio.to_thread(images.read, content)
 
     async def load_item(self) -> None:
         if item := await self.fill(self.query_one("#item"), self.client.get_item, self.item):
             self.item = item
             self.show_item()
+            self.start(self.load_place(), "place")
 
     async def load_files(self) -> None:
         widget = self.query_one("#files", FileList)
@@ -134,14 +176,14 @@ class ItemScreen(ServerScreen):
         if files is not None:
             widget.show(files)
 
-    def find_files(self) -> list[DSpaceBitstream]:
+    async def find_files(self) -> list[DSpaceBitstream]:
         client = self.client
         return [
             file
-            for bundle in client.iterate(client.get_item_bundles(self.item, size=100))
+            for bundle in await every(client, client.get_item_bundles(self.item, size=100))
             # The other bundles have what the repository made or keeps, such as thumbnails and the license
             if bundle.name == "ORIGINAL"
-            for file in client.iterate(client.get_bundle_bitstreams(bundle, size=100))
+            for file in await every(client, client.get_bundle_bitstreams(bundle, size=100))
         ]
 
     async def load_place(self) -> None:
@@ -154,6 +196,7 @@ class ItemScreen(ServerScreen):
             "Collection": "" if isinstance(collection, Exception) or not collection else objects.title(collection),
             # Servers before DSpace 7.5 don't have it
             "Access": "" if isinstance(access, Exception) else objects.facet_label("access_status", access.status),
+            "State": objects.state(self.item),
             "Added": objects.added(self.item),
             "Handle": objects.one_line(self.item.handle),
         }
@@ -178,13 +221,94 @@ class ItemScreen(ServerScreen):
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         self.app.download(self.query_one("#files", FileList).files[event.option_index])
 
+    # Changing it
+
+    def action_manage(self) -> None:
+        choices = {name: label for name, label in MANAGE.items() if name in self.may}
+        # The server allows both ways, whatever the item is now
+        choices.pop("canMakeDiscoverable" if self.item.discoverable else "canMakePrivate", None)
+        self.app.push_screen(Choice(objects.title(self.item), choices), self.manage)
+
+    def manage(self, chosen: str | None) -> None:
+        client = self.client
+        match chosen:
+            case "canEditMetadata":
+                self.app.push_screen(MetadataScreen(self.item, self.tab), self.come_back)
+            case "canManageBitstreamBundles":
+                self.app.push_screen(FilesScreen(self.item, self.tab), self.come_back)
+            case "canManagePolicies":
+                self.app.push_screen(PermissionsScreen(self.item, self.tab), self.come_back)
+            case "canMakePrivate":
+                self.do("Only who has its address finds it now", client.set_item_discoverable, self.item, False)
+            case "canMakeDiscoverable":
+                self.do("It is in the searches again", client.set_item_discoverable, self.item, True)
+            case "canMove":
+                self.move()
+            case "withdrawItem":
+                text = "Nobody but administrators sees it any more. Its files stay, and you can put it back later."
+                question = Question("Withdraw this item", f"{objects.title(self.item)}\n\n{text}", "Withdraw it", True)
+                self.sure(question, "It is out of the repository", client.withdraw_item, self.item)
+            case "reinstateItem":
+                self.do("It is in the repository again", client.reinstate_item, self.item)
+            case "canDelete":
+                self.sure(self.last_question(), "The item was deleted", client.delete_item, self.item, leave=True)
+
+    def last_question(self) -> Question:
+        text = "It is deleted with its files, and nobody can bring it back. Withdrawing it only hides it."
+        return Question("Delete this item", f"{objects.title(self.item)}\n\n{text}", "Delete it", loses_something=True)
+
+    def come_back(self, _: Any) -> None:
+        self.changed = True
+        self.action_reload()
+
+    def sure(self, question: Question, *what: Any, **options: Any) -> None:
+        def answer(yes: bool | None) -> None:
+            if yes:
+                self.do(*what, **options)
+
+        self.app.push_screen(question, answer)
+
+    def do(self, done: str, function: Callable[..., Any], *args: Any, leave: bool = False) -> None:
+        async def work() -> None:
+            if await attempt(self, function, *args, done=done):
+                self.changed = True
+                if leave:
+                    # Another window can be on top of it by now
+                    if self.app.screen is self:
+                        self.dismiss()
+                    return
+            self.action_reload()
+
+        self.run_worker(work(), group="change")
+
+    def move(self) -> None:
+        async def find(text: str) -> list[DSpaceObject]:
+            here = await self.client.get_item_owning_collection(self.item)
+            page = await self.client.find_authorized_collections(CollectionAction.SUBMIT, query=text or None, size=50)
+            return [collection for collection in page.objects if here is None or collection.uuid != here.uuid]
+
+        def chosen(collection: DSpaceObject | None) -> None:
+            if collection:
+                choices = {"keep": "Keep its permissions", "take": "Take the permissions of the collection"}
+                title = f"Move it to {objects.title(collection)}"
+                self.app.push_screen(Choice(title, choices), lambda how: move(collection, how))
+
+        def move(collection: DSpaceObject, how: str | None) -> None:
+            if how:
+                done = f"It is in {objects.title(collection)} now"
+                self.do(done, self.client.move_item, self.item, collection, how == "take")
+
+        finder = Finder("Move it to", "Type to find a collection", find, lambda one: Content(objects.title(one)))
+        self.app.push_screen(finder, chosen)
+
     def show_progress(self) -> None:
         """How far the downloads of this item are."""
         files = self.query_one("#files", FileList)
         going = [(file, self.app.downloads[file.uuid]) for file in files.files if file.uuid in self.app.downloads]
-        done = sum(partial.stat().st_size for _, partial in going if partial.exists())
+        done = sum(download.done for _, download in going)
         size = sum(file.sizeBytes or 0 for file, _ in going)
-        progress = Content.assemble(meter(self, min(done / size, 1) if size else 0, 10), f" {objects.file_size(done)}")
+        bar = meter(self, min(done / size, 1) if size else 0, 10, is_moving=True)
+        progress = Content.assemble(bar, f" {objects.file_size(done)}")
         files.border_subtitle = progress if going else ""
 
 
@@ -193,7 +317,7 @@ def free_path(folder: Path, name: str) -> Path:
     name = re.sub(r'[<>:"/\\|?*]', "_", objects.one_line(name)).strip(". ")[:200] or "file"
     path = folder / name
     number = 1
-    while path.exists() or path.with_name(f"{path.name}.part").exists():
+    while path.exists():
         path = folder / f"{Path(name).stem} ({number}){Path(name).suffix}"
         number += 1
     return path

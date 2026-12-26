@@ -92,7 +92,6 @@ async def test_what_was_sent_can_not_be_deleted(server, terminal):
 
 async def test_an_index_with_what_is_gone(server, terminal):
     server.depositing.add(1, dc_title="Half done")
-    mine = server.depositing.mine
     # DSpace answers without the object when its index is behind
     path = "/server/api/discover/search/objects"
     search = server.replies[path][1]
@@ -100,18 +99,11 @@ async def test_an_index_with_what_is_gone(server, terminal):
     def with_a_gap(query):
         answer = search(query)
         if "configuration" in query:
-            del answer["_embedded"]["searchResult"]["_embedded"]["objects"][0]["_embedded"]
+            found = answer["_embedded"]["searchResult"]["_embedded"]["objects"]
+            found.append({"hitHighlights": None, "_embedded": {}})
         return answer
 
     server.replies[path] = (200, with_a_gap)
-    server.replies["/server/api/submission/workspaceitems/search/findBySubmitter"] = (
-        200,
-        lambda query: {
-            "_embedded": {"workspaceitems": mine()},
-            "_links": {},
-            "page": {"number": 0, "size": 10, "totalPages": 1, "totalElements": 1},
-        },
-    )
     async with terminal(server.url) as here:
         await log_in(here)
         await here.press("4")
@@ -172,21 +164,29 @@ async def test_more_reviews_than_fit(server, terminal):
 
 @pytest.mark.parametrize("claimed", [0, 1, 3, 10, 13, 20])
 @pytest.mark.parametrize("pool", [0, 1, 7, 10, 25])
-def test_the_reviews_that_were_taken_come_first(claimed, pool):
+async def test_the_reviews_that_were_taken_come_first(claimed, pool):
     def page(tasks, number, size):
         pages = SimpleNamespace(number=number, totalPages=-(-len(tasks) // size), totalElements=len(tasks))
         return SimpleNamespace(objects=tasks[number * size : (number + 1) * size], page=pages)
 
     mine, free = [f"mine {number}" for number in range(claimed)], [f"free {number}" for number in range(pool)]
-    client = SimpleNamespace(
-        get_claimed_tasks=lambda user, size: page(mine, 0, size),
-        get_pool_tasks=lambda user, page_=0, **options: page(free, options["page"], options["size"]),
-        iterate=lambda first: first.objects,
-    )
+
+    class Client:
+        async def get_claimed_tasks(self, user, size):
+            return page(mine, 0, size)
+
+        async def get_pool_tasks(self, user, **options):
+            return page(free, options["page"], options["size"])
+
+        async def iterate(self, first):
+            for task in first.objects:
+                yield task
+
+    client = Client()
     everything = mine + free
     for number in range(5):
         expected = (everything[number * 10 : number * 10 + 10], len(everything))
-        assert find_reviews(client, "jane", number, 10) == expected
+        assert await find_reviews(client, "jane", number, 10) == expected
 
 
 async def test_asks_for_no_submissions_without_a_login(server, terminal):

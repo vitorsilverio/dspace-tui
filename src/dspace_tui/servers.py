@@ -1,7 +1,10 @@
 """Choosing a server."""
 
+from time import monotonic
+
 from textual.app import ComposeResult
 from textual.binding import Binding
+from textual.color import Color
 from textual.containers import Vertical
 from textual.content import Content
 from textual.screen import Screen
@@ -13,6 +16,11 @@ from textual.widgets import Static
 from dspace_tui import objects
 from dspace_tui.connection import ServerProblem
 from dspace_tui.connection import connect
+from dspace_tui.motion import FRAME
+from dspace_tui.motion import Status
+from dspace_tui.motion import gradient
+from dspace_tui.motion import lit
+from dspace_tui.motion import moves
 
 # Shown until the person has servers of their own
 EXAMPLE = {"https://demo.dspace.org/server": "DSpace demo site"}
@@ -32,23 +40,33 @@ class ServersScreen(Screen[None]):
         # Where to connect right away
         self.address = address
 
+    LOGO = "d s p a c e - t u i"
+
     def compose(self) -> ComposeResult:
         with Vertical(id="servers"):
-            yield Static("d s p a c e - t u i", id="logo")
+            yield Static(self.LOGO, id="logo")
             yield Input(placeholder="demo.dspace.org", id="address", classes="box")
             yield OptionList(id="known", classes="box", markup=False)
-            yield Static(id="connecting", markup=False)
+            yield Status(id="connecting")
         yield Footer()
 
     def on_mount(self) -> None:
         self.query_one("#address").border_title = "Address of a DSpace site"
         self.query_one("#known").border_title = "Servers"
+        self.shining = self.set_interval(FRAME, self.shine, pause=True)
         self.show_known()
         if self.address:
             self.query_one("#address", Input).value = self.address
             self.open(self.address)
         elif self.app.settings.servers:
             self.query_one("#known").focus()
+
+    def shine(self) -> None:
+        """A light passes over the name of the app while it connects."""
+        colors = self.app.theme_variables
+        light = monotonic() * 22 % (len(self.LOGO) + 14)
+        logo = lit(self.LOGO, light, 12, Color.parse(colors["accent"]), gradient(self))
+        self.query_one("#logo", Static).update(logo)
 
     @property
     def known(self) -> dict[str, str]:
@@ -72,12 +90,16 @@ class ServersScreen(Screen[None]):
         self.run_worker(self.connect(address), exclusive=True)
 
     async def connect(self, address: str) -> None:
-        message = self.query_one("#connecting", Static)
-        message.update(Content(f"Connecting to {objects.one_line(address)}…"))
+        message = self.query_one("#connecting", Status)
+        message.wait(f"Connecting to {objects.one_line(address)}…")
+        if moves(self):
+            self.shining.resume()
         try:
             client, address = await connect(address)
         except ServerProblem as problem:
-            message.update(Content.styled(objects.clean(str(problem)), "$text-error"))
+            self.shining.pause()
+            self.query_one("#logo", Static).update(self.LOGO)
+            message.say(objects.clean(str(problem)), "$text-error")
             return
         # A worker of the app, because this screen goes away before it ends
         self.app.run_worker(self.app.use(client, address))
