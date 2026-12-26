@@ -245,7 +245,7 @@ class ProcessScreen(ServerScreen):
         yield TopBar(self.tab)
         with Horizontal():
             yield ProcessList(id="form", classes="box")
-            with VerticalScroll(id="log", classes="box"):
+            with Log(id="log", classes="box"):
                 yield Static(id="output", markup=False)
         yield Footer()
 
@@ -276,7 +276,7 @@ class ProcessScreen(ServerScreen):
         self.run_worker(self.find_person(), group="person", exclusive=True)
         # Some servers say that it is over a moment before they have what it wrote
         more = 2
-        while found:
+        while found and self.is_there:
             self.process, self.files, output = found
             self.show(output)
             if is_over(self.process):
@@ -287,6 +287,8 @@ class ProcessScreen(ServerScreen):
             try:
                 found = await self.app.ask(self.find)
             except ServerProblem as problem:
+                if not self.is_there:
+                    return
                 self.timer.pause()
                 self.query_one("#form").border_subtitle = ""
                 self.notify(f"{problem} Press r to look again.", severity="error", markup=False)
@@ -304,9 +306,17 @@ class ProcessScreen(ServerScreen):
             except ServerProblem:
                 return
             self.person = objects.one_line(person.name)
-            self.show()
+            if self.is_there:
+                self.show()
+
+    @property
+    def is_there(self) -> bool:
+        """An answer can come when the person is leaving, and then the lists are gone before the screen is."""
+        return bool(self.query("#form"))
 
     def turn(self) -> None:
+        if not self.is_there:
+            return
         state, style = state_of(self.process)
         self.query_one("#form").border_subtitle = Content.styled(f"{spinner()} {state}", style)
 
@@ -352,14 +362,9 @@ class ProcessScreen(ServerScreen):
             form.highlighted = form.first(lambda row: row.label == was_on) or form.highlighted
         if output is not None:
             nothing = "It wrote nothing." if is_over(process) else "Nothing yet. Some servers show it only at the end."
-            log = self.query_one("#log")
-            # Who is reading something above stays there
-            at_end = log.scroll_offset.y >= log.max_scroll_y
             self.query_one("#output", Static).update(
                 written(output) if output.strip() else Content.styled(nothing, "$foreground 60%")
             )
-            if at_end:
-                self.call_after_refresh(log.scroll_end, animate=False)
         self.refresh_bindings()
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
@@ -386,6 +391,26 @@ class ProcessScreen(ServerScreen):
 
         text = f"{name_of(self.process)}\n\nIts files and what it wrote are deleted with it. What it did stays."
         self.app.push_screen(Question("Delete this process", text, "Delete it", loses_something=True), answer)
+
+
+class Log(VerticalScroll):
+    """What a script writes. The end stays on the screen, unless the person is reading something above it."""
+
+    def __init__(self, **kwargs: Any):
+        super().__init__(**kwargs)
+        self.follows = True
+
+    def on_mount(self) -> None:
+        self.watch(self, "scroll_y", self.look_where, init=False)
+        # The lines can get longer or shorter after they are drawn, when the scrollbar comes
+        self.watch(self, "virtual_size", self.go_on, init=False)
+
+    def look_where(self) -> None:
+        self.follows = self.scroll_y >= self.max_scroll_y
+
+    def go_on(self) -> None:
+        if self.follows:
+            self.scroll_end(animate=False)
 
 
 class ProcessList(FormList):

@@ -50,6 +50,7 @@ class Running:
     refuses: bool = False
     # How many times what a process wrote is not there yet
     late: int = 0
+    before: str = ""
     events: list[dict] = field(default_factory=list)
     reports: dict[str, list[dict]] = field(default_factory=dict)
     health: dict = field(default_factory=dict)
@@ -116,7 +117,9 @@ class Running:
             return 302, b"", {"Location": "/server/api/core/collections/collection-1"}
         if found := re.fullmatch(r"core/bitstreams/log-(\d+)/content", path):
             number = int(found[1])
-            return 200, LOG.format(name=self.processes[number]["scriptName"], number=number).encode()
+            return 200, self.before.encode() + LOG.format(
+                name=self.processes[number]["scriptName"], number=number
+            ).encode()
         if path == "actuator/health":
             return 200, self.health
         if path == "actuator/info":

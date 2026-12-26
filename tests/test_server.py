@@ -483,6 +483,15 @@ async def collection_of_tests(here) -> None:
     await here.settle()
 
 
+async def has_ended(here) -> None:
+    """Wait for the process on the screen, because a busy server can take long."""
+    for _ in range(100):
+        if "The script has completed" in here.text:
+            return
+        await here.pilot.pause(0.2)
+    raise AssertionError(here.text)
+
+
 async def test_runs_scripts_on_the_content(terminal, folder, tmp_path):
     async with terminal(SERVER) as here:
         with DSpaceClient(SERVER) as client:
@@ -493,7 +502,7 @@ async def test_runs_scripts_on_the_content(terminal, folder, tmp_path):
             await collection_of_tests(here)
             await choose(here, "Export the metadata")
             await here.press("enter")
-            assert "The script has completed" in here.text
+            await has_ended(here)
             await here.press("enter")
             [table] = folder.glob("*.csv")
             text = table.read_text(encoding="utf-8")
@@ -521,7 +530,7 @@ async def test_runs_scripts_on_the_content(terminal, folder, tmp_path):
             await collection_of_tests(here)
             await choose(here, "Export it with its files")
             await fill_boxes(here, migrate=True)
-            assert "The script has completed" in here.text
+            await has_ended(here)
             await here.press("enter")
             [archive] = folder.glob("*.zip")
             await here.press("escape")
@@ -534,7 +543,7 @@ async def test_runs_scripts_on_the_content(terminal, folder, tmp_path):
             await here.press("escape")
             await choose(here, "Import items")
             await fill_boxes(here, file=str(archive), check=False)
-            assert "The script has completed" in here.text
+            await has_ended(here)
             await here.press("escape", "r")
             await go_to(here, "Other zebras")
             await here.pilot.pause(0.3)
@@ -545,7 +554,7 @@ async def test_runs_scripts_on_the_content(terminal, folder, tmp_path):
             day = date.today() + timedelta(days=30)
             await choose(here, "Change who can open its files")
             await fill_boxes(here, who="embargo", date=str(day))
-            assert "The script has completed" in here.text
+            await has_ended(here)
             [striped] = [
                 hit.object
                 for hit in client.search(scope=other, dso_type="item", size=50).hits

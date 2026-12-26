@@ -372,3 +372,25 @@ def test_how_long_a_process_took(seconds, text):
     end = start + timedelta(seconds=seconds)
     process = Process(processId=1, scriptName="x", processStatus="COMPLETED", startTime=start, endTime=end)
     assert processes.took(process) == text
+
+
+async def test_the_end_of_a_long_log_stays_on_the_screen(server, terminal, running, monkeypatch):
+    monkeypatch.setattr(processes, "PAUSE", 0.05)
+    running.a_process("curate", [], "RUNNING")
+    running.before = "A line that is long enough to need two lines or more when there is a scrollbar beside it\n" * 60
+    async with terminal(server.url, size=(120, 30)) as here:
+        await here.app.log_in(lambda client: client.login(*WHO))
+        process = await here.app.client.get_process(3)
+        await here.app.push_screen(processes.ProcessScreen(process, "home"))
+        await until(here, lambda: "The script has completed" in here.text)
+        # Who reads something above stays there
+        here.app.screen.query_one("#log").focus()
+        await here.pilot.press("home")
+        await until(here, lambda: "The script has completed" not in here.text)
+        running.before += "One more\n" * 20
+        await here.pilot.pause(0.3)
+        assert "The script has completed" not in here.text
+        await here.pilot.press("end")
+        await until(here, lambda: "The script has completed" in here.text)
+        running.processes[3]["processStatus"] = "COMPLETED"
+        await until(here, lambda: "Took" in here.text)
