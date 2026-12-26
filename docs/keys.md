@@ -27,12 +27,14 @@ The footer shows the main keys of each screen. The mouse works too.
 | `x` | Take off every filter, in the search |
 | `space` | Open or close a community, in the tree |
 | `f` | Search inside a community or collection, in the tree |
+| `t` | Visits and downloads, on the home page and in the tree |
 
 ## An item
 | Key | What it does |
 | --- | --- |
 | `d` | Download the file |
 | `m` | All the metadata, or only the main ones |
+| `t` | Its visits and downloads |
 | `o` | Open its page in the browser |
 | `y` | Copy its address |
 | `e` | Manage it, when you may |
@@ -53,9 +55,10 @@ The footer shows the main keys of each screen. The mouse works too.
 | --- | --- |
 | `f` | Find something in the list |
 | `enter` | Open or change what is under the cursor |
-| `a` | Create a new one, or add someone to a group |
+| `a` | Create a new one, add someone to a group, or run a script |
 | `p` | Send a person the link for a new password |
 | `del` | Delete it, or take someone out of a group |
+| `ctrl+o` | Choose a file of this computer, in the form of a script |
 
 ## Submissions
 | Key | What it does |

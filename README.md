@@ -44,8 +44,14 @@ app asks for one and shows the servers that you used before.
   to move, hide, withdraw or delete it, or to create something in it. You only see what the server lets you do.
 - **People and groups:** press `5` for the users, the groups and who is in them, the metadata fields and schemas, and the file
   formats. In the tree, choose who administers, submits to and reviews each collection.
+- **System:** in the same tab, run the scripts of the server and follow what they write, see the health of each part, show an
+  alert to everyone, and read the audit log and the reports. Export and import metadata and items, and run curation tasks, from
+  the menu of a collection or an item.
+- **Statistics:** press `t` for the visits and downloads of an item, a collection, a community or the whole repository.
 
 ![The search, with its filters and a preview](https://raw.githubusercontent.com/vitorsilverio/dspace-tui/main/docs/search.png)
+
+![The visits and downloads of an item](https://raw.githubusercontent.com/vitorsilverio/dspace-tui/main/docs/statistics.png)
 
 ![The metadata of an item, to edit](https://raw.githubusercontent.com/vitorsilverio/dspace-tui/main/docs/metadata.png)
 
@@ -60,6 +66,7 @@ app asks for one and shows the servers that you used before.
 | `tab` | Go to the next box |
 | `escape` | Go back |
 | `e` | Manage an item, a collection or a community |
+| `t` | Statistics |
 | `a` | Start a submission, in My DSpace |
 | `u` | Add a file to a submission |
 | `ctrl+s` | Save what you write, or send the submission |

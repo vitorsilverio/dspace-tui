@@ -1,12 +1,15 @@
 """The home page: what the repository is, what is in it and what came in last."""
 
+from contextlib import suppress
 from functools import partial
 from typing import Any
 
+from dspace import DSpaceObject
 from dspace import DSpaceResponsePage
 from dspace import Facet
 from dspace import SearchResults
 from textual.app import ComposeResult
+from textual.binding import Binding
 from textual.containers import Horizontal
 from textual.containers import Vertical
 from textual.content import Content
@@ -15,7 +18,12 @@ from textual.widgets import Footer
 from textual.widgets import Static
 
 from dspace_tui import objects
+from dspace_tui.connection import ServerProblem
 from dspace_tui.connection import together
+from dspace_tui.manage import allowed
+from dspace_tui.statistics import FEATURE
+from dspace_tui.statistics import StatisticsScreen
+from dspace_tui.system import left
 from dspace_tui.widgets import Columns
 from dspace_tui.widgets import FacetList
 from dspace_tui.widgets import ResultList
@@ -62,10 +70,17 @@ class HomeScreen(ServerScreen):
     """The home page."""
 
     AUTO_FOCUS = "#recent"
+    BINDINGS = [Binding("t", "statistics", "Statistics")]
     RECENT = 20
+
+    def __init__(self) -> None:
+        super().__init__()
+        # The repository itself, when the person may see how much it is visited
+        self.site: DSpaceObject | None = None
 
     def compose(self) -> ComposeResult:
         yield TopBar("home")
+        yield Static(id="alert", markup=False)
         with Horizontal(id="overview"):
             yield Repository(id="repository", classes="box")
             yield Columns(id="dates", classes="box")
@@ -94,6 +109,37 @@ class HomeScreen(ServerScreen):
         self.start(self.load_recent(0), "recent")
         self.start(self.load_counts(), "counts")
         self.start(self.load_facets(), "facets")
+        self.start(self.load_alert(), "alert")
+        self.start(self.load_site(), "site")
+
+    async def load_alert(self) -> None:
+        """The warning of the administrators to everyone. Nothing says so when there is none."""
+        with suppress(ServerProblem):
+            found = await self.app.ask(self.client.get_active_alerts)
+            alert = next(iter(found.objects), None)
+            widget = self.query_one("#alert", Static)
+            widget.display = alert is not None
+            if alert:
+                remains = left(alert.countdownTo) if alert.countdownTo else ""
+                text = objects.one_line(alert.message)
+                widget.update(Content.assemble(("⚠ ", "bold"), text, (f"  in {remains}" if remains else "", "bold")))
+
+    async def load_site(self) -> None:
+        async def find() -> DSpaceObject | None:
+            site = (await self.client.get_sites()).objects[0]
+            user = self.app.session.user if self.app.session else None
+            return site if await allowed(self.client, user, site, FEATURE) else None
+
+        self.site = None
+        with suppress(ServerProblem):
+            self.site = await self.app.ask(find)
+        self.refresh_bindings()
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        return self.site is not None if action == "statistics" else True
+
+    def action_statistics(self) -> None:
+        self.app.push_screen(StatisticsScreen(self.site, "home"))
 
     async def load_counts(self) -> None:
         client = self.client

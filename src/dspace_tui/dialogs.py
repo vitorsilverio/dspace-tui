@@ -102,6 +102,7 @@ class Editor(ModalScreen[bool]):
         Binding("escape", "leave", "Back"),
         Binding("ctrl+s", "save", "Save", priority=True),
     ]
+    DOING = "Saving…"
 
     def __init__(self, title: str, hint: str = ""):
         super().__init__()
@@ -168,8 +169,10 @@ class Editor(ModalScreen[bool]):
 
     async def _save(self) -> None:
         self.saving = True
-        self.wait("Saving…")
         try:
+            if not await self.is_sure():
+                return
+            self.wait(self.DOING)
             await self.save()
         except LoginEnded:
             # What is written here stays, so that nobody has to write it again
@@ -181,6 +184,10 @@ class Editor(ModalScreen[bool]):
             self.dismiss(True)
         finally:
             self.saving = False
+
+    async def is_sure(self) -> bool:
+        """For what needs another question before it is sent."""
+        return True
 
     async def save(self) -> None:
         """Send it. A ValueError says what is wrong with what was written."""
@@ -320,10 +327,14 @@ class Box:
     options: dict[str, str] | None = None
     hint: str = ""
     required: bool = False
+    # The path of a file of this computer
+    is_file: bool = False
 
 
 class Form(Editor):
     """A few things to fill in at once. What the server answered is in ``saved``."""
+
+    BINDINGS = [Binding("ctrl+o", "browse", "Choose a file", priority=True)]
 
     def __init__(
         self, title: str, boxes: dict[str, Box], send: Callable[[dict[str, Any]], Awaitable[Any]], hint: str = ""
@@ -340,12 +351,34 @@ class Form(Editor):
                 options = [(Content(label), value) for value, label in choices.items()]
                 widget = Select(options, allow_blank=False, value=box.value, id=name, classes="box")
             else:
-                widget = Input(box.value, placeholder=box.hint, id=name, classes="box", select_on_focus=False)
+                hint = "Its path, or press ctrl+o to choose it" if box.is_file else box.hint
+                widget = Input(box.value, placeholder=hint, id=name, classes="box", select_on_focus=False)
             widget.border_title = Content(box.label)
             yield widget
 
     def on_mount(self) -> None:
         self.start = self.written
+
+    @property
+    def asks_file(self) -> bool:
+        """Whether the cursor is where the path of a file goes."""
+        box = self.boxes.get(self.focused.id) if self.focused and self.focused.id else None
+        return box is not None and box.is_file
+
+    def on_descendant_focus(self) -> None:
+        self.refresh_bindings()
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        return self.asks_file if action == "browse" else super().check_action(action, parameters)
+
+    def action_browse(self) -> None:
+        widget = self.focused
+
+        def chosen(path: Path | None) -> None:
+            if path:
+                widget.value = str(path)
+
+        self.app.push_screen(FileChooser(), chosen)
 
     @property
     def written(self) -> dict[str, Any]:
@@ -369,4 +402,11 @@ class Form(Editor):
             if box.required and not written[name]:
                 self.query_one(f"#{name}").focus()
                 raise ValueError(f"{box.label} is missing.")
+            if box.is_file:
+                # An empty one is a file that nobody chose
+                path = Path(written[name]).expanduser() if written[name] else None
+                if path and not path.is_file():
+                    self.query_one(f"#{name}").focus()
+                    raise ValueError("There is no such file on this computer.")
+                written[name] = path
         self.saved = await self.app.change(self.send, written)

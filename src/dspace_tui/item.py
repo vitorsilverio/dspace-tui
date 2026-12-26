@@ -19,6 +19,7 @@ from textual.widgets import Footer
 from textual.widgets import OptionList
 from textual.widgets import Static
 
+from dspace_tui import batch
 from dspace_tui import images
 from dspace_tui import objects
 from dspace_tui.connection import ServerProblem
@@ -34,6 +35,7 @@ from dspace_tui.manage import attempt
 from dspace_tui.metadata import MetadataScreen
 from dspace_tui.motion import meter
 from dspace_tui.policies import PermissionsScreen
+from dspace_tui.statistics import StatisticsScreen
 from dspace_tui.widgets import QUIET
 from dspace_tui.widgets import ServerList
 from dspace_tui.widgets import ServerScreen
@@ -90,6 +92,7 @@ class ItemScreen(ServerScreen):
         Binding("escape", "dismiss", "Back"),
         Binding("m", "metadata", "Metadata"),
         Binding("e", "manage", "Manage"),
+        Binding("t", "statistics", "Statistics"),
         Binding("o", "browser", "Browser"),
         Binding("y", "copy", "Copy link"),
         *QUIET,
@@ -147,7 +150,7 @@ class ItemScreen(ServerScreen):
         if session := self.app.session:
             # Without the answer there is nothing to manage, and the rest of the screen says what is wrong
             with suppress(ServerProblem):
-                self.may = await self.app.ask(allowed, self.client, session.user, self.item, *MANAGE)
+                self.may = await self.app.ask(allowed, self.client, session.user, self.item, *MANAGE, "administratorOf")
         self.refresh_bindings()
 
     async def load_thumbnail(self) -> None:
@@ -207,6 +210,9 @@ class ItemScreen(ServerScreen):
         self.everything = not self.everything
         self.show_item()
 
+    def action_statistics(self) -> None:
+        self.app.push_screen(StatisticsScreen(self.item, self.tab))
+
     def action_browser(self) -> None:
         self.open_in_browser(self.item)
 
@@ -227,6 +233,10 @@ class ItemScreen(ServerScreen):
         choices = {name: label for name, label in MANAGE.items() if name in self.may}
         # The server allows both ways, whatever the item is now
         choices.pop("canMakeDiscoverable" if self.item.discoverable else "canMakePrivate", None)
+        if "administratorOf" in self.may and self.item.inArchive:
+            # Before the last one, which is to delete it
+            last = {name: choices.pop(name) for name in ("canDelete",) if name in choices}
+            choices |= batch.actions_for(self.item, self.app.session) | last
         self.app.push_screen(Choice(objects.title(self.item), choices), self.manage)
 
     def manage(self, chosen: str | None) -> None:
@@ -252,6 +262,8 @@ class ItemScreen(ServerScreen):
                 self.do("It is in the repository again", client.reinstate_item, self.item)
             case "canDelete":
                 self.sure(self.last_question(), "The item was deleted", client.delete_item, self.item, leave=True)
+            case action if action in batch.ACTIONS:
+                batch.start(self, action, self.item)
 
     def last_question(self) -> Question:
         text = "It is deleted with its files, and nobody can bring it back. Withdrawing it only hides it."

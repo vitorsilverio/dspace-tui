@@ -1,8 +1,10 @@
 """The parts that the screens have in common."""
 
 import webbrowser
+from collections import Counter
 from collections.abc import Awaitable
 from collections.abc import Callable
+from collections.abc import Iterator
 from collections.abc import Sequence
 from typing import Any
 from typing import TypeVar
@@ -219,6 +221,14 @@ class ServerList(OptionList):
         super().__init__(markup=False, **kwargs)
         self.sentence: tuple[str, str] | None = None
 
+    def on_mount(self) -> None:
+        self.watch(self, "show_vertical_scrollbar", self.make_room, init=False)
+
+    def make_room(self) -> None:
+        """The scrollbar takes one column, and comes when the lines are already written."""
+        if not self.sentence:
+            self.call_after_refresh(self.draw_again)
+
     @property
     def room(self) -> int:
         """How many characters fit in a line."""
@@ -372,8 +382,8 @@ class FacetList(ServerList):
         self.headings = headings
         self.facets: Sequence[Facet] = []
         # How much of its meter each value has, and had before
-        self.parts: dict[tuple[str, str], float] = {}
-        self.parts_before: dict[tuple[str, str], float] = {}
+        self.parts: dict[tuple[str, str, int], float] = {}
+        self.parts_before: dict[tuple[str, str, int], float] = {}
         self.filters: Sequence[str] = []
         self.messages: list[Message | None] = []
 
@@ -381,9 +391,9 @@ class FacetList(ServerList):
         """Show the facets that have values, after the filters that are already on."""
         self.facets = [facet for facet in facets if facet.values]
         parts = {
-            (facet.name, value.label): value.count / max(other.count for other in facet.values)
+            key: value.count / max(other.count for other in facet.values)
             for facet in self.facets
-            for value in facet.values
+            for key, value in self.keys(facet)
         }
         if parts != self.parts:
             self.parts_before, self.parts = self.parts, parts
@@ -419,20 +429,28 @@ class FacetList(ServerList):
             if self.headings:
                 space = "\n" if options else ""
                 add(Content.styled(f"{space}{objects.facet_name(facet.name)}", "bold $text-accent"), None)
-            for value in facet.values:
-                add(self.value_line(facet.name, value, width), self.Chosen(facet.name, value))
+            for key, value in self.keys(facet):
+                add(self.value_line(key, value, width), self.Chosen(facet.name, value))
             if self.headings and "next" in (facet.links or {}):
                 add(Content.styled("more…", "$foreground 60%"), self.MoreWanted(facet.name))
         self.set_options(options)
 
-    def value_line(self, facet: str, value: FacetValue, width: int) -> Content:
+    @staticmethod
+    def keys(facet: Facet) -> Iterator[tuple[tuple[str, str, int], FacetValue]]:
+        """What tells each value from the others. Two different ones can have the same label, such as two titles."""
+        seen: Counter[str] = Counter()
+        for value in facet.values:
+            yield (facet.name, value.label, seen[value.label]), value
+            seen[value.label] += 1
+
+    def value_line(self, key: tuple[str, str, int], value: FacetValue, width: int) -> Content:
         count = f"{value.count:,}".rjust(6)
         # The name matters more than the meter when there is little room
         squares = 8 if width >= 30 else 3
-        label = Content(objects.facet_label(facet, value.label))
+        label = Content(objects.facet_label(key[0], value.label))
         label = label.truncate(max(width - squares - len(count) - 1, 5), ellipsis=True, pad=True)
-        old = self.parts_before.get((facet, value.label), 0)
-        part = old + (self.parts[facet, value.label] - old) * self.grown
+        old = self.parts_before.get(key, 0)
+        part = old + (self.parts[key] - old) * self.grown
         return Content.assemble(label, " ", meter(self, part, squares), (count, "$foreground 60%"))
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:

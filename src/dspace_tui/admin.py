@@ -2,8 +2,6 @@
 
 from collections.abc import Awaitable
 from collections.abc import Callable
-from collections.abc import Sequence
-from dataclasses import dataclass
 from typing import Any
 
 from dspace import AsyncDSpaceClient
@@ -22,9 +20,11 @@ from textual.widgets import OptionList
 from textual.widgets.option_list import Option
 
 from dspace_tui import objects
+from dspace_tui import system
 from dspace_tui.connection import ServerProblem
 from dspace_tui.connection import every
 from dspace_tui.connection import metadata_fields
+from dspace_tui.connection import together
 from dspace_tui.dialogs import Box
 from dspace_tui.dialogs import Form
 from dspace_tui.dialogs import Question
@@ -35,6 +35,9 @@ from dspace_tui.people import find_people
 from dspace_tui.people import group_boxes
 from dspace_tui.people import person_boxes
 from dspace_tui.people import with_names
+from dspace_tui.sections import Record
+from dspace_tui.sections import Section
+from dspace_tui.sections import pick
 from dspace_tui.session import Session
 from dspace_tui.widgets import QUIET
 from dspace_tui.widgets import ResultList
@@ -46,52 +49,6 @@ SUPPORT = {
     SupportLevel.KNOWN: "Known: files are kept as they are",
     SupportLevel.UNKNOWN: "Unknown",
 }
-
-
-@dataclass(frozen=True)
-class Record:
-    """A line of a list of the administration."""
-
-    obj: DSpaceObject
-    title: str
-    about: str
-    # At the right side
-    note: str = ""
-    # Why the server would not delete it
-    stays: str = ""
-
-    @property
-    def uuid(self) -> str:
-        """What tells it from the others."""
-        return f"{self.obj.type} {self.obj.id}"
-
-
-class Section:
-    """Something to administer."""
-
-    name = ""
-    one = ""
-    hint = "Type to find one"
-    # What is lost with one of them
-    lost = ""
-
-    def may(self, session: Session) -> bool:
-        return "administratorOf" in session.may
-
-    async def find(self, client: AsyncDSpaceClient, text: str, page: int, size: int) -> tuple[list[Record], int]:
-        """A page of what has the text, and how many there are."""
-        raise NotImplementedError
-
-    def form(self, client: AsyncDSpaceClient, record: Record | None) -> Form:
-        """To change one, or to create it."""
-        raise NotImplementedError
-
-    def screen(self, record: Record, tab: str) -> ServerScreen | None:
-        """For the ones with a screen of their own, instead of only a form."""
-        return None
-
-    async def delete(self, client: AsyncDSpaceClient, obj: DSpaceObject) -> None:
-        raise NotImplementedError
 
 
 class People(Section):
@@ -175,17 +132,11 @@ class Groups(Section):
         await client.delete_eperson_group(obj)
 
 
-def pick(records: Sequence[Record], text: str, page: int, size: int) -> tuple[list[Record], int]:
-    """A page of what has the text, for the lists that the server can't search."""
-    text = text.lower()
-    found = [one for one in records if text in f"{one.title} {one.about} {one.note}".lower()]
-    return found[page * size : (page + 1) * size], len(found)
-
-
 class Fields(Section):
     """Every metadata field, from all the schemas."""
 
     name = "Metadata fields"
+    group = "registries"
     one = "metadata field"
     lost = "The server refuses it while some item still uses it."
 
@@ -238,6 +189,7 @@ class Schemas(Section):
     """The sets of metadata fields."""
 
     name = "Metadata schemas"
+    group = "registries"
     one = "metadata schema"
     lost = "All its fields are deleted with it."
 
@@ -276,6 +228,7 @@ class Formats(Section):
     """The kinds of file that the repository recognizes."""
 
     name = "File formats"
+    group = "registries"
     one = "file format"
     lost = "Its files stay, with an unknown format."
 
@@ -331,19 +284,31 @@ class Formats(Section):
         await client.delete_bitstream_format(obj)
 
 
-SECTIONS: list[Section] = [People(), Groups(), Fields(), Schemas(), Formats()]
+SECTIONS: list[Section] = [
+    People(),
+    Groups(),
+    Fields(),
+    Schemas(),
+    Formats(),
+    system.Processes(),
+    system.Parts(),
+    system.Alerts(),
+    system.Audit(),
+    system.Reports(),
+]
 
 
 class RecordList(ResultList):
     """What a section has, two lines each."""
 
-    BINDINGS = [Binding("enter", "select", "Change")]
+    BINDINGS = [Binding("enter", "select", "Open")]
 
     def two_lines(self, item: Record, width: int) -> Content:
         name = Content.styled(item.title, "bold")
         name = name.truncate(width - len(item.note) - 1, ellipsis=True, pad=True)
-        about = Content.styled(item.about or "–", "$foreground 60%").truncate(width, ellipsis=True)
-        return Content.assemble(name, " ", (item.note, "$text-secondary"), "\n", about)
+        line = Content.assemble(name, " ", (item.note, item.note_style))
+        about = Content.styled(item.about, "$foreground 60%").truncate(width, ellipsis=True)
+        return Content.assemble(line, "\n", about) if item.about else line
 
 
 class AdminScreen(ServerScreen):
@@ -359,6 +324,8 @@ class AdminScreen(ServerScreen):
     SIZE = 20
     # Long enough to type a word without asking on the way
     PAUSE = 0.3
+    # How often to load what changes by itself
+    AGAIN = 3
 
     def __init__(self):
         super().__init__()
@@ -385,9 +352,31 @@ class AdminScreen(ServerScreen):
 
     def show_sections(self) -> None:
         session = self.app.session
-        self.sections = [section for section in SECTIONS if session and section.may(session)]
+        allowed = [section for section in SECTIONS if session and section.may(session)]
+        # What was there stays, so that it doesn't come and go
+        self.sections = [section for section in allowed if not section.optional or section in self.sections]
+        if any(section.optional for section in allowed):
+            self.start(self.load_optional(allowed), "sections")
+        self.draw_sections()
+
+    async def load_optional(self, allowed: list[Section]) -> None:
+        """Ask the server for the sections that not every server has."""
+        optional = [section for section in allowed if section.optional]
+        answers = await together(lambda section: self.app.ask(section.available, self.client), optional)
+        has = {section for section, answer in zip(optional, answers, strict=True) if answer is True}
+        sections = [section for section in allowed if not section.optional or section in has]
+        if sections != self.sections:
+            self.sections = sections
+            self.draw_sections()
+
+    def draw_sections(self) -> None:
         widget = self.query_one("#sections", OptionList)
-        widget.set_options(Option(section.name) for section in self.sections)
+        options: list[Option | None] = []
+        for before, section in zip([None, *self.sections], self.sections, strict=False):
+            # A line between the groups
+            options += [None] if before and before.group != section.group else []
+            options.append(Option(section.name))
+        widget.set_options(options)
         if not self.sections:
             self.section = None
             self.query_one("#records", RecordList).say("Press l to log in as someone who may administer.")
@@ -445,6 +434,13 @@ class AdminScreen(ServerScreen):
         if records:
             widget.highlighted = min(highlighted or 0, len(records) - 1)
         self.refresh_bindings()
+        if section.moves_on(records):
+            self.timer = self.set_timer(self.AGAIN, self.look_again)
+
+    def look_again(self) -> None:
+        """For what changes by itself."""
+        if self.is_current:
+            self.action_reload()
 
     # Changing them
 
@@ -455,8 +451,11 @@ class AdminScreen(ServerScreen):
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         if action == "delete":
-            return self.is_mounted and self.query_one("#records").has_focus and self.current is not None
-        return self.section is not None if action in ("add", "find") else True
+            here = self.is_mounted and self.query_one("#records").has_focus and self.current is not None
+            return here and self.section.deletes
+        if action == "add":
+            return self.section is not None and self.section.creates
+        return self.section is not None if action == "find" else True
 
     def on_descendant_focus(self) -> None:
         self.refresh_bindings()
@@ -478,18 +477,15 @@ class AdminScreen(ServerScreen):
             self.action_reload()
 
     def action_add(self) -> None:
-        form = self.section.form(self.client, None)
+        def created(new: Any) -> None:
+            record = Record(new, "", "")
+            # A new person or group still needs who belongs to what, and a process has something to say
+            if self.section.screen(record, "admin"):
+                self.open(record)
+            else:
+                self.action_reload()
 
-        def created(done: bool | None) -> None:
-            if done:
-                record = Record(form.saved, "", "")
-                # A new person or group still needs who belongs to what
-                if self.section.screen(record, "admin"):
-                    self.open(record)
-                else:
-                    self.action_reload()
-
-        self.app.push_screen(form, created)
+        self.section.add(self, created)
 
     def action_delete(self) -> None:
         record, section = self.current, self.section
