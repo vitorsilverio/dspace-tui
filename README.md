@@ -18,7 +18,7 @@ To log in through another site, such as ORCID or the one of your university, ins
 
 To see the thumbnails of the items, install it with `pipx install "dspace-tui[images]"`. Terminals such as kitty, WezTerm,
 iTerm2, Konsole and Windows Terminal show the picture itself, and the others colored blocks. For both,
-`pipx install "dspace-tui[browser,images]"`.
+`pipx install "dspace-tui[browser,images]"`. This part needs Python 3.12 or later.
 
 The [documentation](https://vitorsilverio.github.io/dspace-tui/) explains every screen.
 

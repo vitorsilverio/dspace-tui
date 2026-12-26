@@ -45,7 +45,7 @@ Press `enter` on an item to open it.
 ### Thumbnails
 ![An item with its thumbnail](thumbnail.png)
 
-Install the part that draws them, together with the one for the [login in the browser](account.md#log-in) if you use it:
+Install the part that draws them, which needs Python 3.12 or later, together with the one for the [login in the browser](account.md#log-in) if you use it:
 ```
 pipx install --force "dspace-tui[browser,images]"
 ```

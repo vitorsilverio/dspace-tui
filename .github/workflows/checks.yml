@@ -43,7 +43,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: pipx install "poetry==${{ env.POETRY_VERSION }}"
       - run: poetry env use ${{ matrix.python-version }}
-      - run: poetry install
+      - run: poetry install --extras images
       - run: poetry run pytest
 
   licenses:
@@ -93,7 +93,7 @@ jobs:
           python-version: "3.15"
       - run: pipx install "poetry==$POETRY_VERSION"
       - run: poetry env use 3.15
-      - run: poetry install
+      - run: poetry install --extras images
       - run: |
           for attempt in $(seq 60); do
             curl --silent --fail --output /dev/null http://localhost:8080/server/api && exit

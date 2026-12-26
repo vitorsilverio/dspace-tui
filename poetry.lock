@@ -1141,28 +1141,6 @@ syntax = ["tree-sitter (>=0.25.0) ; python_version >= \"3.10\"", "tree-sitter-ba
 
 [[package]]
 name = "textual-image"
-version = "0.12.0"
-description = "Render images via Kitty's Terminal Graphics Protocol with Rich and Textual"
-optional = true
-python-versions = "*"
-groups = ["main"]
-markers = "python_version == \"3.11\" and extra == \"images\""
-files = [
-    {file = "textual_image-0.12.0-py3-none-any.whl", hash = "sha256:0b13f62fe6a29f4ed6dfd641f2779ffe92dde41f16163fa1de69158477aa50aa"},
-    {file = "textual_image-0.12.0.tar.gz", hash = "sha256:fdd0b5ff9c8a99740bc360a99ce014d563fa97d07a5b49b472470809f57c0a74"},
-]
-
-[package.dependencies]
-pillow = ">=10.3.0"
-rich = ">=13.4.0"
-
-[package.extras]
-dev = ["mypy", "pytest", "pytest-asyncio", "pytest-cov", "ruff", "syrupy", "tox", "typing-extensions", "typos"]
-numpy = ["numpy (>=2.0.0)"]
-textual = ["textual (>=0.68.0)"]
-
-[[package]]
-name = "textual-image"
 version = "0.14.4"
 description = "Render images via Kitty's Terminal Graphics Protocol with Rich and Textual"
 optional = true
@@ -1329,9 +1307,9 @@ files = [
 
 [extras]
 browser = ["dspace-client"]
-images = ["pillow", "textual-image", "textual-image"]
+images = ["pillow", "textual-image"]
 
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11,<4.0"
-content-hash = "86204ebc078a5165b07e695ced3566e49f84ddd680d0a63b050ae9078126ba19"
+content-hash = "01fae4694f724f5f6b5c7e33f045fe7f97bf3c5729d7c05a95b8c127ef82dda2"

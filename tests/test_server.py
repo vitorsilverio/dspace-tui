@@ -1,5 +1,6 @@
 """Checks on a disposable DSpace. The README says how to start it. Run with ``pytest -m server``."""
 
+import base64
 import os
 import time
 
@@ -9,6 +10,11 @@ from dspace.content import CollectionAction
 from dspace.dspace_objects import EndpointGroup
 
 pytestmark = pytest.mark.server
+
+# Black and white, two by two
+PICTURE = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAAAAABX3VL4AAAADElEQVR4nGNg+A+EAAYAAf+T0eSJAAAAAElFTkSuQmCC"
+)
 
 SERVER = os.environ.get("DSPACE_SERVER", "http://localhost:8080/server")
 
@@ -31,6 +37,7 @@ def content():
                 collection,
             )
         client.upload_bitstream(client.create_bundle(item), b"stripes", name="zebra.txt")
+        client.upload_bitstream(client.create_bundle(item, "THUMBNAIL"), PICTURE, name="zebra.txt.png")
         reader = client.create_eperson("reader@example.org", "Rita", "Reader")
         client.change_password(reader, "Reader-password-1")
         yield
@@ -66,6 +73,7 @@ async def test_searches_and_downloads(terminal, folder):
         await here.type(" 21")
         await here.press("enter", "enter")
         assert "zebra.txt" in here.text
+        assert here.app.screen.query_one("#thumbnail").display
         assert "Test collection" in here.text
         await here.press("d")
         assert (folder / "zebra.txt").read_bytes() == b"stripes"
