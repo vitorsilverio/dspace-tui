@@ -109,6 +109,9 @@ When the checks of an update of Dependabot pass, the CI starts `release-updates.
 release by itself. These are the only releases that the maintainer doesn't make.
 - It releases when `[project]` accepts other versions of what the package needs, extras included. An update of only
   `poetry.lock`, of the tests or of the actions changes nothing for who installs the package.
+- `[project]` has the exact version of `dspace-client`. So each new version of the library that passes the checks makes a new
+  version of the app, and people get the app with the library that it was tested with.
+- Don't add a `[tool.poetry]` table to `pyproject.toml`. With it, Dependabot doesn't change the versions in `[project]`.
 - It doesn't when the update can go out with a planned version: the version or the code in `main` was not released yet, or an
   open pull request has a newer version.
 - The new number is the last release with one more in the last part. `main` is protected, so the workflow adds the number to

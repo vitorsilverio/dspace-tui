@@ -5,16 +5,18 @@ description: Move dspace-tui to a new version of the dspace-client library. Use 
 
 # Use a new version of dspace-client
 
+`pyproject.toml` has the exact version of the library. Dependabot proposes each new one, and when the checks pass, the app gets
+a new version by itself. `AGENTS.md` says how. Follow these steps when the checks fail, or when you can't wait for that.
+
 What works with a 1.x version of the library works with the ones after it, except for the services outside the REST contract.
-A 2.0.0 could change methods that exist, so `pyproject.toml` has an upper limit.
+A 2.0.0 could change methods that exist.
 
 ## 1. See what changed
 Read the [releases](https://github.com/vitorsilverio/dspace-client/releases) between the version in `poetry.lock` and the new
 one, and look for a sentence that starts with "When upgrading".
 
-## 2. Change the limits
-In `pyproject.toml`, the lower limit is the oldest version that has every method that the app uses, and the upper one is the
-next major version. Then:
+## 2. Change the version
+Change it in the `dependencies` of `pyproject.toml`. The extra `browser` has none, because it takes the same one. Then:
 ```
 poetry lock
 poetry install

@@ -8,8 +8,8 @@ readme = "README.md"
 requires-python = ">=3.11,<4.0"
 keywords = ["dspace", "repository", "terminal", "tui"]
 dependencies = [
-    # Before its 1.0.0, a new version can change existing methods
-    "dspace-client >=1.0.1,<2.0.0",
+    # The exact version that the tests ran with. Dependabot moves it to each new one, and that makes a release
+    "dspace-client ==1.0.2",
     "httpx >=0.24.1,<1.0",
     "platformdirs >=4.0,<5.0",
     "textual >=8.2,<9.0",
@@ -17,7 +17,8 @@ dependencies = [
 
 [project.optional-dependencies]
 # For Shibboleth, OIDC, ORCID and SAML, which ask for the password on another site
-browser = ["dspace-client[browser] >=1.0.1,<2.0.0"]
+# Without a version here, because Dependabot only updates the one above
+browser = ["dspace-client[browser]"]
 # For the thumbnails, which need Python 3.12
 images = [
     "pillow >=11.0,<14.0",
@@ -31,20 +32,15 @@ Repository = "https://github.com/vitorsilverio/dspace-tui"
 [project.scripts]
 dspace-tui = "dspace_tui.cli:main"
 
-[tool.poetry]
-packages = [{ include = "dspace_tui", from = "src" }]
-
-[tool.poetry.group.dev.dependencies]
-pytest = "^9.0"
-pytest-asyncio = "^1.5"
-ruff = "==0.17.8"
-pytest-xdist = ">=3.6,<4.0"
-
-[tool.poetry.group.docs]
-optional = true
-
-[tool.poetry.group.docs.dependencies]
-zensical = "^0.1.8"
+# With a [tool.poetry] table, Dependabot doesn't change the versions that [project] accepts
+[dependency-groups]
+dev = [
+    "pytest >=9.0,<10.0",
+    "pytest-asyncio >=1.5,<2.0",
+    "pytest-xdist >=3.6,<4.0",
+    "ruff ==0.17.8",
+]
+docs = ["zensical >=0.1.8,<0.2.0"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

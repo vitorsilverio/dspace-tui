@@ -116,7 +116,7 @@ poetry run python scripts/check_licenses.py
 
 The documentation site is made from the files in `docs`:
 ```
-poetry install --with docs
+poetry install
 poetry run zensical serve
 ```
 
