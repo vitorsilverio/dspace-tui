@@ -268,6 +268,9 @@ class DSpaceTui(App[None]):
     def find_with(self, search_filter: SearchFilter, label: str) -> None:
         self.run_worker(self._find(search_filter=search_filter, label=label))
 
+    def find_words(self, words: str) -> None:
+        self.run_worker(self._find(words=words))
+
     def find_in(self, container: DSpaceObject) -> None:
         self.run_worker(self._find(scope=container))
 

@@ -1,3 +1,6 @@
+from datetime import date
+
+import pytest
 from conftest import an_item
 from conftest import asked
 
@@ -19,6 +22,52 @@ async def test_shows_what_is_in_the_repository(server, terminal):
         assert "2000-2009" in here.text
         assert "2020-2029" in here.text
         assert "Doe, Jane" in here.text
+
+
+def dates(server, always: dict[str, int], between: dict[str, int] | None = None, name: str = "dateIssued"):
+    """Make the server give these periods, and others when only some years are asked for."""
+
+    def answer(query):
+        found = between if between is not None and f"f.{name}" in query else always
+        facet = server.facet(name, {label: (count, label) for label, count in found.items()})
+        return {"_embedded": {"facets": [facet | {"facetType": "date"}]}}
+
+    server.replies["/server/api/discover/search/facets"] = (200, answer)
+
+
+@pytest.mark.parametrize("useless", [{}, {"9600 - 9999": 1}, {"1850 - 2026": 9}])
+async def test_a_wrong_date_does_not_spoil_the_chart(server, terminal, useless):
+    dates(server, useless, {"2000 - 2009": 7, "2010 - 2019": 8})
+    async with terminal(server.url) as here:
+        assert "2000-2009" in here.text and "2010-2019" in here.text
+        assert "9600-9999" not in here.text and "1850-2026" not in here.text
+        assert "Last 100 years" in here.text
+        years = asked(server, "/search/facets")[-1]["f.dateIssued"][0]
+        assert years == f"[{date.today().year - 99} TO {date.today().year + 1}],equals"
+        await here.press("w")
+        words = asked(server, "/search/objects")[-1]["query"][0]
+        assert words.startswith("(dateIssued:* AND -dateIssued.year:/(1[5-9]|20)[0-9][0-9]/)")
+        assert here.app.screen.query_one("#query").value == words
+
+
+async def test_good_dates_are_asked_for_once(server, terminal):
+    dates(server, {"1960 - 1979": 2, "1980 - 1999": 1, "2000 - 2019": 6})
+    async with terminal(server.url) as here:
+        assert "1960-1979" in here.text
+        assert len(asked(server, "/search/facets")) == 1
+        assert "Wrong dates" not in here.text and "Last 100 years" not in here.text
+
+
+async def test_the_dates_can_have_another_name(server, terminal):
+    dates(server, {"2010 - 2019": 6, "2020 - 2026": 3}, name="published")
+    async with terminal(server.url) as here:
+        assert "2010-2019" in here.text
+
+
+async def test_a_repository_without_dates_says_so(server, terminal):
+    dates(server, {}, {})
+    async with terminal(server.url) as here:
+        assert "has no dates to show" in here.text
 
 
 async def test_goes_through_the_pages(server, terminal):

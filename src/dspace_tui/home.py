@@ -1,12 +1,16 @@
 """The home page: what the repository is, what is in it and what came in last."""
 
+import re
 from contextlib import suppress
+from datetime import date
 from functools import partial
 from typing import Any
 
+from dspace import DSpaceApiError
 from dspace import DSpaceObject
 from dspace import DSpaceResponsePage
 from dspace import Facet
+from dspace import SearchFilter
 from dspace import SearchResults
 from textual.app import ComposeResult
 from textual.binding import Binding
@@ -29,6 +33,41 @@ from dspace_tui.widgets import FacetList
 from dspace_tui.widgets import ResultList
 from dspace_tui.widgets import ServerScreen
 from dspace_tui.widgets import TopBar
+
+# How far back the chart goes when the server can't divide all the years in a useful way
+YEARS = 100
+
+
+def years_of(label: str) -> tuple[int, int]:
+    """The first and the last year of a value of a date facet, such as 2010 - 2019."""
+    years = [int(year) for year in re.findall(r"\d+", label)] or [0]
+    return years[0], years[-1]
+
+
+def date_facet(facets: list[Facet]) -> Facet | None:
+    """The one with the dates. Not every repository gives it the same name."""
+    by_name = next((facet for facet in facets if facet.name == "dateIssued"), None)
+    return by_name or next((facet for facet in facets if facet.facetType == "date"), None)
+
+
+def is_strange(facet: Facet) -> bool:
+    """Whether the values say nothing about the usual years.
+
+    The server divides the time from the oldest to the newest year in a few parts, and only gives the newest ones.
+    One item with a wrong date, such as 9999, is enough to leave all the others out.
+    """
+    ends = [years_of(value.label) for value in facet.values]
+    is_wide = len(ends) < 3 and any(last - first >= 10 for first, last in ends)
+    return not ends or is_wide or max(first for first, _ in ends) > date.today().year + 1
+
+
+def wrong_dates(name: str) -> str:
+    """The words that find the items with a date that is no date, or with a year that can't be right.
+
+    The server keeps the years as text, where 25 comes after 2026, so they can't be only compared.
+    """
+    future = f"{name}.year:[{date.today().year + 2} TO 2099]"
+    return f"({name}:* AND -{name}.year:/(1[5-9]|20)[0-9][0-9]/) OR {future}"
 
 
 class Repository(Static):
@@ -70,13 +109,18 @@ class HomeScreen(ServerScreen):
     """The home page."""
 
     AUTO_FOCUS = "#recent"
-    BINDINGS = [Binding("t", "statistics", "Statistics")]
+    BINDINGS = [
+        Binding("t", "statistics", "Statistics"),
+        Binding("w", "wrong_dates", "Wrong dates"),
+    ]
     RECENT = 20
 
     def __init__(self) -> None:
         super().__init__()
         # The repository itself, when the person may see how much it is visited
         self.site: DSpaceObject | None = None
+        # The facet with the dates, when items with wrong ones spoil the chart
+        self.spoiled = ""
 
     def compose(self) -> ComposeResult:
         yield TopBar("home")
@@ -136,7 +180,7 @@ class HomeScreen(ServerScreen):
         self.refresh_bindings()
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        return self.site is not None if action == "statistics" else True
+        return {"statistics": self.site is not None, "wrong_dates": bool(self.spoiled)}.get(action, True)
 
     def action_statistics(self) -> None:
         self.app.push_screen(StatisticsScreen(self.site, "home"))
@@ -173,23 +217,51 @@ class HomeScreen(ServerScreen):
             items = [hit.object for hit in found.hits]
             box.show(items, page, self.RECENT, found.page.totalElements, "This repository has no items yet.")
 
+    def action_wrong_dates(self) -> None:
+        self.app.find_words(wrong_dates(self.spoiled))
+
     async def load_facets(self) -> None:
         dates = self.query_one("#dates", Columns)
         lists = {name: self.query_one(f"#{name}s", FacetList) for name in ("author", "subject")}
         for widget in lists.values():
             self.begin(widget)
-        facets = await self.fill(dates, self.client.search_facets, dso_type="item", size=10) or []
+        facets, by_date, is_recent = await self.fill(dates, self.find_facets) or ([], None, False)
         for widget in lists.values():
             self.end(widget, failed=not facets)
         by_name: dict[str, Facet] = {facet.name: facet for facet in facets}
         for name, widget in lists.items():
             widget.show([by_name[name]] if name in by_name else [])
-        if "dateIssued" in by_name:
-            values = [(objects.facet_label("dateIssued", v.label), v.count) for v in by_name["dateIssued"].values]
+        if facets:
+            self.spoiled = by_date.name if by_date and is_recent else ""
+            self.refresh_bindings()
+            dates.border_subtitle = f"Last {YEARS} years" if is_recent else ""
+            values = by_date.values if by_date else []
+            found = sorted(
+                (years_of(value.label), objects.facet_label("dateIssued", value.label), value.count) for value in values
+            )
             # Shorter, so that more columns fit
-            dates.show(sorted((label.replace(" - ", "-"), count) for label, count in values))
+            dates.show([(label.replace(" - ", "-"), count) for _, label, count in found])
+            if not found:
+                dates.say("The search of this repository has no dates to show.")
         # Not every repository has these. The recent submissions take their place
         self.query_one("#most").display = any(name in by_name for name in lists)
+
+    async def find_facets(self) -> tuple[list[Facet], Facet | None, bool]:
+        """The facets, the one with the dates, and whether that one has only the last years."""
+        client, this_year = self.client, date.today().year
+        facets = await client.search_facets(dso_type="item", size=10)
+        by_date = date_facet(facets)
+        if by_date is None or not is_strange(by_date):
+            return facets, by_date, False
+        # Inside of these years the server divides only these years
+        years = SearchFilter(
+            name=by_date.name, value=f"[{this_year - YEARS + 1} TO {this_year + 1}]", operator="equals"
+        )
+        with suppress(DSpaceApiError):
+            recent = date_facet(await client.search_facets(dso_type="item", filters=[years], size=10))
+            if recent and (not is_strange(recent) or len(recent.values) > len(by_date.values)):
+                return facets, recent, True
+        return facets, by_date, False
 
     def on_result_list_page_turned(self, event: ResultList.PageTurned) -> None:
         self.start(self.load_recent(event.page), "recent")
