@@ -1,7 +1,9 @@
 """The merge and the release of an update of Dependabot, on real git repositories, with a simulated gh."""
 
 import json
+import re
 import subprocess
+import tomllib
 
 import pytest
 import release_updates
@@ -249,6 +251,18 @@ def test_reads_the_project(monkeypatch):
         release_updates.requirements(text)
     )
     assert release_updates.number(release_updates.version_of(text)) >= (0, 5, 0)
+
+
+def test_each_version_of_dspace_client_makes_a_release():
+    with open("pyproject.toml", "rb") as file:
+        project = tomllib.load(file)
+    # The exact version, in one place. Dependabot changes only the first of two equal ones
+    versions = [d for d in project["project"]["dependencies"] if d.startswith("dspace-client")]
+    assert len(versions) == 1
+    assert re.fullmatch(r"dspace-client ==\d+\.\d+\.\d+", versions[0])
+    assert project["project"]["optional-dependencies"]["browser"] == ["dspace-client[browser]"]
+    # With this table, Dependabot leaves the versions of [project] as they are
+    assert "poetry" not in project["tool"]
 
 
 def test_the_number_goes_through_the_checks_of_the_update(repository):
