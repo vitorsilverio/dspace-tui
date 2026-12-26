@@ -12,8 +12,17 @@ jobs:
   checks:
     uses: ./.github/workflows/checks.yml
 
-  dependabot:
+  passed:
+    # The one check that the protection of main asks for, so that it doesn't change with the versions in the others
+    name: All checks passed
     needs: checks
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.checks.result }}" = success
+
+  dependabot:
+    needs: passed
     runs-on: ubuntu-latest
     if: >-
       github.event_name == 'pull_request' &&
