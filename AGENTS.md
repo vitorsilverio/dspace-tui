@@ -97,6 +97,11 @@ quick to use as bpytop. Follow these rules whether you are a person or a coding 
   and nothing changes when the value is not the one that the person saw. Whatever changes many items goes through here.
 - `src/dspace_tui/checkup.py`: the screens of the check-up. `do_each` of `manage.py` does something with many things, one at a
   time, and can stop in the middle.
+- `src/dspace_tui/same.py`: which items may be the same, from a small sketch of each one that the check-up keeps.
+- `src/dspace_tui/joining.py`: what goes from one item to another, as steps that go to the file of the change, and how to undo
+  each step. Withdrawing is always the last one, and nothing here deletes an item. A closed file never goes, because the other
+  item can open it.
+- `src/dspace_tui/repeated.py`: the screens to compare and join them.
 - `src/dspace_tui/images.py`: the thumbnails, with the optional extra `images`. Without it, nothing else may change.
 - `src/dspace_tui/styles.tcss`: the looks.
 

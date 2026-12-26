@@ -6,7 +6,7 @@ groups to people who manage the groups of their communities or collections.
 ![The people of a repository](people.png)
 
 This page is about the first lists. The others are about [what waits for a review](reviews.md#submissions-that-wait), the
-[metadata check-up](checkup.md), [the system](system.md) and [other systems](integrations.md).
+[metadata check-up](checkup.md) and the [repeated items](repeated.md), [the system](system.md) and [other systems](integrations.md).
 
 Choose a list at the left side and press `enter`. Then:
 

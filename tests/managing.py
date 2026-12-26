@@ -87,7 +87,15 @@ class Managing:
         if path.endswith("/owningCollection") and path.split("/")[2] in self.collection_of:
             return 200, self.objects[f"core/collections/{self.collection_of[path.split('/')[2]]}"]
         if path in self.lists:
-            name = "communities" if path == TOP else "collections" if "Authorized" in path else path.rsplit("/", 1)[1]
+            name = (
+                "communities"
+                if path == TOP
+                else "collections"
+                if "Authorized" in path
+                else "mappedCollections"
+                if "mapped" in path
+                else path.rsplit("/", 1)[1]
+            )
             return self.a_list(name, self.lists[path])
         return (200, self.objects[path]) if path in self.objects else None
 
@@ -142,6 +150,14 @@ class Managing:
             name = re.search(r'filename="([^"]+)"', sent)[1]
             obj = self.new("bitstream", {"dc.title": [name]}) | {"sizeBytes": 10}
             return 201, self.put(f"core/bitstreams/{obj['uuid']}", obj, path)
+        if "/mappedCollections" in path:
+            address, _, uuid = path.partition("/mappedCollections")
+            uuid = uuid.strip("/") or sent.rsplit("/", 1)[1]
+            mapped = self.lists.setdefault(f"{address}/mappedCollections", [])
+            mapped[:] = [one for one in mapped if one["uuid"] != uuid]
+            if method == "POST":
+                mapped.append(self.objects[f"core/collections/{uuid}"])
+            return 204, b""
         if path.endswith("/primaryBitstream"):
             self.primary.pop(rest.split("/")[0], None)
             if method != "DELETE":

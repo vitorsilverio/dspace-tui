@@ -82,6 +82,16 @@ The footer shows the main keys of each screen. The mouse works too.
 | `p` | Pause, while it reads or corrects |
 | `d` | Save the list to a CSV file |
 
+## Repeated items
+| Key | What it does |
+| --- | --- |
+| `enter` | Compare the items of a group |
+| `del` | They are different, so don't show them again |
+| `u` | Undo that |
+| `d` | Save the list to a CSV file |
+| `e` | Keep this one, and choose what to bring to it |
+| `ctrl+s` | Join them, after a question |
+
 ## Submissions
 | Key | What it does |
 | --- | --- |
