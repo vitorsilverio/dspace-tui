@@ -34,6 +34,18 @@ The footer shows the main keys of each screen. The mouse works too.
 | `m` | All the metadata, or only the main ones |
 | `o` | Open its page in the browser |
 | `y` | Copy its address |
+| `e` | Manage it, when you may |
+
+## Managing the content
+| Key | What it does |
+| --- | --- |
+| `e` | What you can do with the item, the community or the collection |
+| `enter` | Change what is under the cursor |
+| `a` | Add a value or a permission |
+| `u` | Add a file |
+| `K` `J` or `shift+up` `shift+down` | Move a file up or down |
+| `del` | Remove what is under the cursor |
+| `ctrl+s` | Save what you write |
 
 ## Submissions
 | Key | What it does |

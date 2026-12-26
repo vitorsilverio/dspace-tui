@@ -244,12 +244,7 @@ def find_submissions(
     client: DSpaceClient, user: str, page: int, size: int
 ) -> tuple[Sequence[DSpaceObject | WorkspaceItem], int]:
     """The submissions of a user that are not finished, in the review and in the repository, as in the web interface."""
-    try:
-        found = client.search(configuration="workspace", page=page, size=size)
-    except ValueError:
-        # The index of the server can still have one that is gone, and then dspace-client 0.6 can't read the answer
-        found = client.get_eperson_submissions(user, page=page, size=size)
-        return found.objects, found.page.totalElements
+    found = client.search(configuration="workspace", page=page, size=size)
     return [hit.object for hit in found.hits], found.page.totalElements
 
 
@@ -271,12 +266,10 @@ def submission_entry(client: DSpaceClient, found: DSpaceObject | WorkspaceItem) 
     if found.type == "item":
         return Entry(found, "✓ In the repository", "$text-success")
     if found.type == "workflowitem":
-        submission = client.get_workflow_item(found.id)
-        return Entry(item_of(submission), "◔ In review", "$text-secondary", submission)
-    submission = client.get_submission(found.id)
-    missing = sum(len(error.paths) or 1 for error in submission.errors)
+        return Entry(item_of(found), "◔ In review", "$text-secondary", found)
+    missing = sum(len(error.paths) or 1 for error in found.errors)
     status = f"○ Not sent, {missing} missing" if missing else "○ Ready to send"
-    return Entry(item_of(submission), status, "$text-warning", submission)
+    return Entry(item_of(found), status, "$text-warning", found)
 
 
 def review_entry(client: DSpaceClient, task: PoolTask | ClaimedTask) -> Entry:
