@@ -23,6 +23,7 @@ import jwt
 import pytest
 from administering import Administering
 from depositing import Depositing
+from integrating import Integrating
 from managing import TOP
 from managing import Managing
 from running import Running
@@ -90,6 +91,7 @@ class FakeDSpace:
     managing: Managing = field(default_factory=Managing)
     administering: Administering = field(default_factory=Administering)
     running: Running = field(default_factory=Running)
+    integrating: Integrating = field(default_factory=Integrating)
     # Lets a test see the app while the server is still thinking
     ready: threading.Event = field(default_factory=threading.Event)
 
@@ -219,7 +221,7 @@ def server() -> Iterator[FakeDSpace]:
                 self.answer(500, {**ERROR, "status": 500, "error": "Broken", "message": "It broke"})
             else:
                 what = (method, path, parse_qs(query), body)
-                parts = (fake.running, fake.administering, fake.depositing, fake.managing)
+                parts = (fake.integrating, fake.running, fake.administering, fake.depositing, fake.managing)
                 self.answer(*next(filter(None, (part.answer(*what) for part in parts)), (404, b"")))
 
         def do_GET(self):
@@ -236,7 +238,8 @@ def server() -> Iterator[FakeDSpace]:
             if path != "/server/api":
                 fake.ready.wait(5)
             status, body, *headers = (
-                fake.running.answer("GET", path, parse_qs(query), b"")
+                fake.integrating.answer("GET", path, parse_qs(query), b"")
+                or fake.running.answer("GET", path, parse_qs(query), b"")
                 or fake.administering.answer("GET", path, parse_qs(query), b"")
                 or fake.depositing.answer("GET", path, parse_qs(query), b"")
                 or fake.managing.answer("GET", path, parse_qs(query), b"")
@@ -464,6 +467,16 @@ def running(server, managed, administered) -> Running:
     managed.may |= {"administratorOf"}
     server.running.start()
     return server.running
+
+
+@pytest.fixture
+def integrating(server, running, managed) -> Integrating:
+    """The simulated server with everything that has to do with other systems, for an administrator."""
+    server.may |= {"canSeeQA", "coarNotifyEnabled"}
+    names = {"dc.title": ["Doe, Jane"], "person.familyName": ["Doe"], "person.givenName": ["Jane"]}
+    state = {"inArchive": True, "discoverable": True, "withdrawn": False}
+    server.integrating.start(dso("item", "person-1", 30, names, **state))
+    return server.integrating
 
 
 @pytest.fixture

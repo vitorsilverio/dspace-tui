@@ -47,7 +47,9 @@ ones that are already there don't change.
 | Choice | What happens |
 | --- | --- |
 | Hide it from the searches | Only people with its address find it. *Show it in the searches* undoes it |
+| What waits for a decision about it | What [other services and people](integrations.md#quality-assurance) say that could be better |
 | Move it to another collection | It goes to another collection where you can submit, with its own permissions or with the ones of the collection |
+| Give it a DOI | DSpace [registers it](integrations.md#doi) later |
 | Withdraw it | It leaves the repository, but nothing is deleted. *Put it back in the repository* undoes it |
 | Delete it | The item and its files are gone. Nobody can bring them back |
 
@@ -60,4 +62,5 @@ Press `3` for the tree, and `e` on a community or a collection.
   item, such as people and projects, also ask for the kind that a new collection has.
 - **Edit it** changes the same fields, and **All its metadata** any other.
 - **Delete it** also deletes everything inside, so the app asks you to type `delete`.
+- **Copy items from another repository** fills a collection [through OAI-PMH](integrations.md#copy-items-from-another-repository).
 - **Roles** says who [administers, submits, reads and reviews](administration.md#roles-in-a-community-or-a-collection).

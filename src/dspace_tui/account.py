@@ -2,6 +2,7 @@
 
 from collections.abc import Awaitable
 from collections.abc import Callable
+from contextlib import suppress
 from urllib.parse import urlsplit
 
 from dspace import AsyncDSpaceClient
@@ -15,11 +16,13 @@ from textual.widgets import Footer
 from textual.widgets import Input
 from textual.widgets import OptionList
 from textual.widgets import Static
+from textual.widgets.option_list import Option
 
 from dspace_tui import objects
 from dspace_tui.connection import ServerProblem
 from dspace_tui.motion import Status
 from dspace_tui.session import PERMISSIONS
+from dspace_tui.session import has_profiles
 
 METHODS = {"shibboleth": "Shibboleth", "oidc": "OpenID Connect", "orcid": "ORCID", "saml": "SAML"}
 
@@ -131,18 +134,35 @@ class AccountScreen(ModalScreen[None]):
                 )
             )
             yield OptionList(
-                Content.assemble("Log out here", ("\nThe web interface stays logged in", "$foreground 60%")),
-                Content.assemble(
-                    "Log out everywhere",
-                    ("\nEvery session of this account, also on the web", "$foreground 60%"),
-                ),
+                self.option("here", "Log out here", "The web interface stays logged in"),
+                self.option("everywhere", "Log out everywhere", "Every session of this account, also on the web"),
                 classes="box",
             )
             yield Status(classes="message")
         yield Footer()
 
+    @staticmethod
+    def option(name: str, label: str, about: str) -> Option:
+        return Option(Content.assemble(label, (f"\n{about}", "$foreground 60%")), id=name)
+
+    def on_mount(self) -> None:
+        self.run_worker(self.look_for_profiles())
+
+    async def look_for_profiles(self) -> None:
+        # Without the answer, the window still has what it is for
+        with suppress(ServerProblem):
+            if await self.app.ask(has_profiles, self.app.client):
+                # At the end, so that the cursor stays where it is
+                self.query_one(OptionList).add_option(
+                    self.option("profile", "Your researcher profile", "Your publications, and what goes to ORCID")
+                )
+
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
-        self.run_worker(self.log_out(everywhere=event.option_index == 1), exclusive=True)
+        if event.option_id == "profile":
+            self.dismiss()
+            self.app.open_profile()
+        else:
+            self.run_worker(self.log_out(everywhere=event.option_id == "everywhere"), exclusive=True)
 
     async def log_out(self, everywhere: bool) -> None:
         try:

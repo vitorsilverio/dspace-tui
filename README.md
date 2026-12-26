@@ -47,6 +47,9 @@ app asks for one and shows the servers that you used before.
 - **System:** in the same tab, run the scripts of the server and follow what they write, see the health of each part, show an
   alert to everyone, and read the audit log and the reports. Export and import metadata and items, and run curation tasks, from
   the menu of a collection or an item.
+- **Other systems:** accept or reject what OpenAIRE and others say that is missing in the items, start submissions from
+  publications that they found, exchange messages with review services through COAR Notify, copy items from another repository
+  through OAI-PMH, and choose what goes from your researcher profile to ORCID.
 - **Statistics:** press `t` for the visits and downloads of an item, a collection, a community or the whole repository.
 
 ![The search, with its filters and a preview](https://raw.githubusercontent.com/vitorsilverio/dspace-tui/main/docs/search.png)

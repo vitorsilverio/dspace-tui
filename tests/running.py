@@ -17,6 +17,7 @@ SCRIPTS = {
     "curate": [("-t", "String", False, "curation task name"), ("-h", "boolean", False, "help")],
     "bulk-access-control": [("-u", "String", True, "target"), ("-f", "InputStream", True, "file")],
     "object-deletion": [("-i", "String", True, "UUID or handle of the object to delete")],
+    "harvest": [("-r", "boolean", False, "run"), ("-o", "boolean", False, "start over"), ("-c", "String", False, "to")],
 }
 STARTED = "2026-12-26T12:06:07.748+00:00"
 LOG = """2026-12-26T12:06:07.748957181Z INFO {name} - {number} @ The script has started

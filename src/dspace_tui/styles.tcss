@@ -73,9 +73,7 @@ Tree { background: $background; }
 Tree:focus { background-tint: $background 0%; }
 
 /* Administration */
-#sections { width: 24; }
-#months { height: 14; }
-#counts CountList { width: 1fr; }
+#sections { width: 28; }
 #months { height: 14; }
 #counts CountList { width: 1fr; }
 #log { width: 3fr; }

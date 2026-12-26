@@ -9,7 +9,7 @@ The footer shows the main keys of each screen. The mouse works too.
 | `4` | My DSpace, after a login |
 | `5` | Administration, when you may |
 | `/` | Type a search |
-| `l` | Log in, or see your account and log out |
+| `l` | Log in, or see your account and your researcher profile, and log out |
 | `c` | Change the repository |
 | `r` | Ask the server again |
 | `tab` `shift+tab` | Go to the next or previous box |
@@ -55,10 +55,11 @@ The footer shows the main keys of each screen. The mouse works too.
 | --- | --- |
 | `f` | Find something in the list |
 | `enter` | Open or change what is under the cursor |
-| `a` | Create a new one, add someone to a group, or run a script |
+| `a` | Create a new one, add someone to a group, run a script, or send a message again |
 | `p` | Send a person the link for a new password |
 | `del` | Delete it, or take someone out of a group |
 | `ctrl+o` | Choose a file of this computer, in the form of a script |
+| `n` | Copy the items of another repository now, in the collection that does it |
 
 ## Submissions
 | Key | What it does |

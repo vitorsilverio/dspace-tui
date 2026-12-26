@@ -19,6 +19,9 @@ The app warns you when the address is `http` and not `https`, because others on 
 Press `l` again to see your groups and what you may do in the whole site. The repository decides that, not the app: a tab or
 key that you may not use is not there.
 
+In repositories that have them, **[Your researcher profile](integrations.md#your-researcher-profile)** is there too, with what
+goes from it to ORCID.
+
 ## Log out
 Press `l` and choose one:
 

@@ -71,8 +71,11 @@ class Depositing:
     info: dict = field(default_factory=dict)
     history: list[str] = field(default_factory=list)
     has_review: bool = True
+    steps: list[tuple] = field(default_factory=lambda: list(STEPS))
     # What the reviewer sent
     decisions: list[dict[str, list[str]]] = field(default_factory=list)
+    # How many times the server still mixes up the forms
+    mixed_up: int = 0
 
     def add(self, number: int, kind: str = "workspaceitem", **metadata: str) -> dict:
         """A submission. ``dc_title`` is its title."""
@@ -154,10 +157,13 @@ class Depositing:
             case "GET", "config/submissiondefinitions/traditional":
                 steps = [
                     {"id": name, "sectionType": kind, "mandatory": True, "scope": scope, "visibility": visibility}
-                    for name, kind, scope, visibility in STEPS
+                    for name, kind, scope, visibility in self.steps
                 ]
                 embedded = {"sections": {"_embedded": {"sections": steps}}}
                 return 200, {"id": "traditional", "name": "traditional", "isDefault": True, "_embedded": embedded}
+            case "GET", "config/submissionforms/describe" if self.mixed_up:
+                self.mixed_up -= 1
+                return 200, {"id": "other", "name": "other", "rows": [{"fields": [form_field("Wrong", "dc.wrong")]}]}
             case "GET", "config/submissionforms/describe":
                 return 200, {"id": "describe", "name": "describe", "rows": [{"fields": [one]} for one in FIELDS]}
             case "GET", "config/submissionuploads/upload":
@@ -201,8 +207,12 @@ class Depositing:
         *way, last = path
         target: Any = sections
         for name in way:
-            target = target[int(name)] if isinstance(target, list) else target[name]
-        if operation == "remove":
+            # What other services are asked for is not there before the first one
+            new_one = [] if name.startswith("request-") else {}
+            target = target[int(name)] if isinstance(target, list) else target.setdefault(name, new_one)
+        if last == "-":
+            target += new
+        elif operation == "remove":
             del target[int(last) if isinstance(target, list) else last]
         else:
             target[last] = new

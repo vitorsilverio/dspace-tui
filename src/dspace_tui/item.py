@@ -9,6 +9,7 @@ from typing import Any
 
 from dspace import DSpaceBitstream
 from dspace import DSpaceObject
+from dspace import Identifier
 from dspace.content import CollectionAction
 from textual.app import ComposeResult
 from textual.binding import Binding
@@ -21,9 +22,11 @@ from textual.widgets import Static
 
 from dspace_tui import batch
 from dspace_tui import images
+from dspace_tui import notify
 from dspace_tui import objects
 from dspace_tui.connection import ServerProblem
 from dspace_tui.connection import every
+from dspace_tui.connection import together
 from dspace_tui.details import Details
 from dspace_tui.dialogs import Choice
 from dspace_tui.dialogs import Finder
@@ -35,6 +38,10 @@ from dspace_tui.manage import attempt
 from dspace_tui.metadata import MetadataScreen
 from dspace_tui.motion import meter
 from dspace_tui.policies import PermissionsScreen
+from dspace_tui.quality import ASKS
+from dspace_tui.quality import EventsScreen
+from dspace_tui.quality import ask_for
+from dspace_tui.session import Session
 from dspace_tui.statistics import StatisticsScreen
 from dspace_tui.widgets import QUIET
 from dspace_tui.widgets import ServerList
@@ -46,9 +53,12 @@ MANAGE = {
     "canEditMetadata": "Edit the metadata…",
     "canManageBitstreamBundles": "Files…",
     "canManagePolicies": "Permissions…",
+    "quality": "What waits for a decision about it…",
     "canMakePrivate": "Hide it from the searches",
     "canMakeDiscoverable": "Show it in the searches",
     "canMove": "Move it to another collection…",
+    "canRegisterDOI": "Give it a DOI",
+    **{name: label for name, (label, _) in ASKS.items()},
     "withdrawItem": "Withdraw it…",
     "reinstateItem": "Put it back in the repository",
     "canDelete": "Delete it…",
@@ -104,6 +114,7 @@ class ItemScreen(ServerScreen):
         self.tab = tab
         self.everything = False
         self.may: frozenset[str] = frozenset()
+        self.dois: list[Identifier] = []
         # Whether the lists that have it are old now
         self.changed = False
 
@@ -150,8 +161,22 @@ class ItemScreen(ServerScreen):
         if session := self.app.session:
             # Without the answer there is nothing to manage, and the rest of the screen says what is wrong
             with suppress(ServerProblem):
-                self.may = await self.app.ask(allowed, self.client, session.user, self.item, *MANAGE, "administratorOf")
+                self.may = await self.app.ask(self.find_permissions, session)
         self.refresh_bindings()
+
+    async def find_permissions(self, session: Session) -> frozenset[str]:
+        client = self.client
+        features = [name for name in MANAGE if name != "quality" and name not in ASKS]
+        may = await allowed(client, session.user, self.item, *features, "administratorOf")
+        if "canSeeQA" in session.may:
+            sources, asks = await together(
+                lambda ask: ask(self.item), (client.get_quality_sources, client.get_correction_types)
+            )
+            if not isinstance(sources, Exception) and any(one.totalEvents for one in sources.objects):
+                may |= {"quality"}
+            if not isinstance(asks, Exception) and not {"withdrawItem", "reinstateItem"} & may:
+                may |= {one.id for one in asks.objects} & ASKS.keys()
+        return may
 
     async def load_thumbnail(self) -> None:
         # Most items have none, so nothing says that it is loading or that it failed
@@ -190,10 +215,13 @@ class ItemScreen(ServerScreen):
         ]
 
     async def load_place(self) -> None:
-        collection, access = await asyncio.gather(
-            self.app.ask(self.client.get_item_owning_collection, self.item),
-            self.app.ask(self.client.get_item_access_status, self.item),
-            return_exceptions=True,
+        client = self.client
+        asks = [client.get_item_owning_collection, client.get_item_access_status, client.get_item_identifiers]
+        # What came of asking other services about it, on the servers that do it
+        asks += [client.get_notify_requests] if notify.is_on(self.app.session) else []
+        collection, access, identifiers, *requests = await together(lambda ask: self.app.ask(ask, self.item), asks)
+        self.dois = (
+            [] if isinstance(identifiers, Exception) else [one for one in identifiers if one.identifierType == "doi"]
         )
         facts = {
             "Collection": "" if isinstance(collection, Exception) or not collection else objects.title(collection),
@@ -202,6 +230,8 @@ class ItemScreen(ServerScreen):
             "State": objects.state(self.item),
             "Added": objects.added(self.item),
             "Handle": objects.one_line(self.item.handle),
+            "DOI": "\n".join(doi_text(one) for one in self.dois),
+            "Other services": "" if not requests or isinstance(requests[0], Exception) else notify.told(requests[0]),
         }
         lines = [Content.assemble((f"{name}\n", "$foreground 60%"), fact) for name, fact in facts.items() if fact]
         self.query_one("#place", Static).update(Content("\n").join(lines))
@@ -233,6 +263,9 @@ class ItemScreen(ServerScreen):
         choices = {name: label for name, label in MANAGE.items() if name in self.may}
         # The server allows both ways, whatever the item is now
         choices.pop("canMakeDiscoverable" if self.item.discoverable else "canMakePrivate", None)
+        # DSpace can have one ready that nobody registered
+        if any(one.identifierStatus not in ("MINTED", "PENDING") for one in self.dois):
+            choices.pop("canRegisterDOI", None)
         if "administratorOf" in self.may and self.item.inArchive:
             # Before the last one, which is to delete it
             last = {name: choices.pop(name) for name in ("canDelete",) if name in choices}
@@ -248,12 +281,18 @@ class ItemScreen(ServerScreen):
                 self.app.push_screen(FilesScreen(self.item, self.tab), self.come_back)
             case "canManagePolicies":
                 self.app.push_screen(PermissionsScreen(self.item, self.tab), self.come_back)
+            case "quality":
+                self.app.push_screen(EventsScreen(self.tab, item=self.item), self.come_back)
+            case "canRegisterDOI":
+                self.do("The server registers it soon", client.register_doi, self.item)
             case "canMakePrivate":
                 self.do("Only who has its address finds it now", client.set_item_discoverable, self.item, False)
             case "canMakeDiscoverable":
                 self.do("It is in the searches again", client.set_item_discoverable, self.item, True)
             case "canMove":
                 self.move()
+            case name if name in ASKS:
+                ask_for(self, name, self.item)
             case "withdrawItem":
                 text = "Nobody but administrators sees it any more. Its files stay, and you can put it back later."
                 question = Question("Withdraw this item", f"{objects.title(self.item)}\n\n{text}", "Withdraw it", True)
@@ -322,6 +361,13 @@ class ItemScreen(ServerScreen):
         bar = meter(self, min(done / size, 1) if size else 0, 10, is_moving=True)
         progress = Content.assemble(bar, f" {objects.file_size(done)}")
         files.border_subtitle = progress if going else ""
+
+
+def doi_text(identifier: Identifier) -> str:
+    """A DOI, and what is still to happen to it."""
+    state = objects.readable(identifier.identifierStatus or "").lower()
+    waits = f" ({state})" if state and state != "is registered" else ""
+    return f"{objects.one_line(identifier.value).removeprefix('https://doi.org/').removeprefix('doi:')}{waits}"
 
 
 def free_path(folder: Path, name: str) -> Path:

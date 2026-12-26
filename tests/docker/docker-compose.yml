@@ -18,8 +18,16 @@ services:
       - ./start-dspace.sh:/start-dspace.sh:ro
       - ./local.cfg:/dspace/config/local.cfg:ro
 
+  # The systems that DSpace talks to
+  services:
+    image: python:3.13-alpine
+    command: ["python", "-u", "/services.py"]
+    volumes: ["./services.py:/services.py:ro"]
+
   db:
     image: postgres:15
+    # The queries for the COAR Notify messages join so many tables that compiling them takes over ten seconds
+    command: ["postgres", "-c", "jit=off"]
     environment:
       POSTGRES_DB: dspace
       POSTGRES_USER: dspace
