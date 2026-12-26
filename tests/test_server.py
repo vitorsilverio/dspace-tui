@@ -1,9 +1,12 @@
 """Checks on a disposable DSpace. The README says how to start it. Run with ``pytest -m server``."""
 
 import os
+import time
 
 import pytest
 from dspace import DSpaceClient
+from dspace.content import CollectionAction
+from dspace.dspace_objects import EndpointGroup
 
 pytestmark = pytest.mark.server
 
@@ -120,3 +123,96 @@ async def test_a_user_without_permissions(terminal):
         assert "Administer" not in here.text
         await here.press("down", "enter")
         assert "not logged in" in here.text
+
+
+@pytest.fixture
+def deposits():
+    """A collection with a review that has one step where the reviewer can edit."""
+    with DSpaceClient(SERVER) as client:
+        client.login("admin@example.org", "admin")
+        community = client.create_community({"dc.title": "Deposits"})
+        collection = client.create_collection({"dc.title": "Reviewed theses"}, community)
+        users = []
+        for name, role in (("Sue", EndpointGroup.SUBMITTERS), ("Ed", EndpointGroup.WORKFLOW_EDITOR)):
+            user = client.create_eperson(f"{name.lower()}@example.org", name, "Test")
+            users.append(user)
+            client.change_password(user, "Reader-password-1")
+            client.add_group_member(client.create_collection_role(collection, role), user)
+        with DSpaceClient(SERVER) as submitter:
+            submitter.login("sue@example.org", "Reader-password-1")
+            # The server takes a moment to notice the new permission
+            for _ in range(60):
+                if submitter.find_authorized_collections(CollectionAction.SUBMIT).objects:
+                    break
+                time.sleep(0.5)
+        yield
+        client.delete_community(community)
+        for user in users:
+            client.delete_eperson(user)
+
+
+async def fill_in(here, field: str, text: str) -> None:
+    await here.point("#form", field)
+    await here.press("enter")
+    await here.type(text)
+    await here.press("ctrl+s")
+
+
+async def test_from_a_submission_to_the_repository(terminal, deposits, tmp_path):
+    (tmp_path / "thesis.txt").write_text("words")
+    async with terminal(SERVER) as here:
+        await log_in(here, "sue@example.org", "Reader-password-1")
+        await here.press("4", "a", "enter", "enter")
+        print(here.text)
+        assert "Reviewed theses" in here.text
+        await fill_in(here, "Title", "Stripes in the dark")
+        await fill_in(here, "Author", "Zimmer, Zoe\nZabala, Zac")
+        await fill_in(here, "Date of Issue", "2026-05")
+        await fill_in(here, "Identifiers", "ISSN: 1234-5678")
+        await here.point("#form", "Type")
+        await here.press("enter")
+        await here.point("OptionList", "Thesis")
+        await here.press("enter", "ctrl+s", "u")
+        here.app.screen.query_one("Input").value = str(tmp_path / "thesis.txt")
+        await here.press("enter")
+        await here.point("#form", "Not granted")
+        await here.press("enter", "up", "enter")
+        print(here.text)
+        for text in ("Stripes in the dark", "Zimmer, Zoe; Zabala, Zac", "ISSN: 1234-5678", "thesis.txt", "Ready."):
+            assert text in here.text
+        await here.press("ctrl+s", "enter")
+        assert "In review" in here.text
+        await here.press("l", "enter")
+
+        # Once it comes back with a reason, and once it is approved
+        for decision in ("Reject", "Approve"):
+            await log_in(here, "ed@example.org", "Reader-password-1")
+            await here.press("4")
+            await here.point("#reviews", "Stripes")
+            await here.press("enter", "enter")
+            assert "thesis.txt" in here.text
+            await here.point("#actions", decision)
+            await here.press("enter")
+            if decision == "Reject":
+                await here.type("Too dark")
+                await here.press("ctrl+s")
+            else:
+                await here.press("escape")
+                await here.point("#actions", "Edit")
+                await here.press("enter")
+                await fill_in(here, "Title", ", revised")
+                await here.press("escape")
+                await here.point("#actions", "Approve")
+                await here.press("enter", "enter")
+            print(here.text)
+            assert "Stripes" not in here.text
+            await here.press("l", "enter")
+            await log_in(here, "sue@example.org", "Reader-password-1")
+            await here.press("4")
+            if decision == "Reject":
+                await here.press("enter")
+                assert "Too dark" in here.text
+                await here.press("ctrl+s", "enter", "l", "enter")
+        print(here.text)
+        assert "Stripes in the dark, revised" in here.text
+        assert "In the repository" in here.text

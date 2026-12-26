@@ -17,6 +17,7 @@ from textual.widgets import Static
 
 from dspace_tui import objects
 from dspace_tui.details import Details
+from dspace_tui.widgets import QUIET
 from dspace_tui.widgets import ServerList
 from dspace_tui.widgets import ServerScreen
 from dspace_tui.widgets import TopBar
@@ -57,10 +58,11 @@ class ItemScreen(ServerScreen):
 
     AUTO_FOCUS = "#files"
     BINDINGS = [
-        Binding("escape", "app.pop_screen", "Back"),
+        Binding("escape", "dismiss", "Back"),
         Binding("m", "metadata", "Metadata"),
         Binding("o", "browser", "Browser"),
         Binding("y", "copy", "Copy link"),
+        *QUIET,
     ]
 
     def __init__(self, item: DSpaceObject, tab: str):
@@ -85,6 +87,10 @@ class ItemScreen(ServerScreen):
         self.start(self.load_files(), "files")
         self.start(self.load_place(), "place")
         self.set_interval(0.2, self.show_progress)
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        # An item gets its page when it enters the repository
+        return bool(self.item.handle) if action in ("browser", "copy") else True
 
     def show_item(self) -> None:
         details = self.query_one("#item", Details)

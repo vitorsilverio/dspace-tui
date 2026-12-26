@@ -7,15 +7,13 @@ from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal
 from textual.content import Content
-from textual.screen import ModalScreen
 from textual.widgets import Footer
 from textual.widgets import Input
-from textual.widgets import OptionList
-from textual.widgets.option_list import Option
 
 from dspace_tui import objects
 from dspace_tui.connection import ServerProblem
 from dspace_tui.details import Details
+from dspace_tui.dialogs import Choice
 from dspace_tui.widgets import FacetList
 from dspace_tui.widgets import ResultList
 from dspace_tui.widgets import ServerScreen
@@ -179,26 +177,3 @@ class SearchScreen(ServerScreen):
                 self.start(self.search())
 
         self.app.push_screen(Choice("Sort by", choices, self.sort), sort_by)
-
-
-class Choice(ModalScreen[str | None]):
-    """One of a few options."""
-
-    BINDINGS = [Binding("escape", "dismiss(None)", "Back")]
-
-    def __init__(self, title: str, choices: dict[str, str], current: str | None = None):
-        super().__init__()
-        self.title_text = title
-        self.choices = choices
-        self.current = current
-
-    def compose(self) -> ComposeResult:
-        options = [
-            Option(Content(f"{'●' if value == self.current else ' '} {label}")) for value, label in self.choices.items()
-        ]
-        widget = OptionList(*options, classes="box")
-        widget.border_title = self.title_text
-        yield widget
-
-    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
-        self.dismiss(list(self.choices)[event.option_index])

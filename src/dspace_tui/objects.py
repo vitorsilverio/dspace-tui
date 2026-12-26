@@ -56,6 +56,12 @@ def authors(item: DSpaceObject) -> list[str]:
     return values(item, "dc.contributor.author", "dc.creator") or values(item, "dc.contributor")
 
 
+def readable(text: str) -> str:
+    """Make words of a name that a program has, such as itemAccessConditions."""
+    words = re.sub(r"(?<=[a-z])(?=[A-Z])|[._-]+", " ", one_line(text)).strip()
+    return words[:1].upper() + words[1:].lower()
+
+
 def abstract(obj: DSpaceObject) -> str:
     """The abstract, with its paragraphs."""
     metadata = obj.metadata or {}
@@ -88,10 +94,7 @@ def web_address(site: str, obj: DSpaceObject) -> str | None:
 
 def facet_name(name: str) -> str:
     """The name of a facet. Repositories can have their own, so the unknown ones are only made readable."""
-    if name in FACETS:
-        return FACETS[name]
-    words = re.sub(r"(?<=[a-z])(?=[A-Z])|[._-]+", " ", one_line(name)).strip()
-    return words[:1].upper() + words[1:].lower()
+    return FACETS.get(name) or readable(name)
 
 
 def facet_label(facet: str, label: str) -> str:

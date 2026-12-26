@@ -26,6 +26,7 @@ from dspace_tui.connection import ask
 from dspace_tui.home import HomeScreen
 from dspace_tui.item import ItemScreen
 from dspace_tui.item import free_path
+from dspace_tui.mine import MyDSpaceScreen
 from dspace_tui.search import SearchScreen
 from dspace_tui.servers import ServersScreen
 from dspace_tui.session import Session
@@ -49,7 +50,7 @@ THEME = Theme(
     panel="#1d2732",
     dark=True,
 )
-TABS = {"home": HomeScreen, "search": SearchScreen, "communities": CommunitiesScreen}
+TABS = {"home": HomeScreen, "search": SearchScreen, "communities": CommunitiesScreen, "mine": MyDSpaceScreen}
 
 
 class DSpaceTui(App[None]):
@@ -72,6 +73,8 @@ class DSpaceTui(App[None]):
         # How many servers were opened, and the mode of each tab
         self.opened = 0
         self.tabs: dict[str, str] = {}
+        # Whose submissions are in the tab for them
+        self.owner: str | None = None
         # Where the content of each file is going, until it is complete
         self.downloads: dict[str, Path] = {}
         self.register_theme(THEME)
@@ -96,7 +99,7 @@ class DSpaceTui(App[None]):
     async def use(self, client: DSpaceClient, address: str) -> None:
         """Open a server, and forget what the screens showed of the one before."""
         old_client, old_tabs = self.client, self.tabs
-        self.client, self.address, self.session = client, address, None
+        self.client, self.address, self.session, self.owner = client, address, None, None
         self.settings.remember(address, client.api_info.dspaceName)
         # Each server has its own screens, so the names of their modes can't repeat
         self.opened += 1
@@ -115,7 +118,10 @@ class DSpaceTui(App[None]):
         return self.current_mode.partition("-")[0]
 
     def action_go(self, tab: str) -> None:
-        self.switch_mode(self.tabs[tab])
+        if tab == "mine" and self.session is None:
+            self.push_screen(LoginScreen())
+        else:
+            self.switch_mode(self.tabs[tab])
 
     async def ask(self, function: Callable[..., T], *args: Any, **kwargs: Any) -> T:
         """Call a method of dspace-client in the background. A login that ran out is noticed here."""
@@ -160,6 +166,27 @@ class DSpaceTui(App[None]):
         old, self.client, self.session = self.client, client, session
         self.session_changed.publish(session)
         old.close()
+
+    async def settle(self) -> None:
+        """After a login or a logout that the person asked for, forget the submissions of who was there before.
+
+        When a login only ran out, they stay on the screen, and go on after the next login of the same person.
+        """
+        user = self.session.user if self.session else None
+        if user == self.owner:
+            return
+        was_open, had_owner, old = self.tab == "mine", self.owner is not None, self.tabs["mine"]
+        self.owner = user
+        if not had_owner:
+            return
+        if was_open:
+            await self.switch_mode(self.tabs["home"])
+        self.opened += 1
+        self.tabs["mine"] = f"mine-{self.opened}"
+        self.add_mode(self.tabs["mine"], MyDSpaceScreen)
+        await self.remove_mode(old)
+        if was_open and user:
+            await self.switch_mode(self.tabs["mine"])
 
     def action_account(self) -> None:
         self.push_screen(AccountScreen() if self.session else LoginScreen())

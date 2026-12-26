@@ -21,6 +21,7 @@ from urllib.parse import urlsplit
 
 import jwt
 import pytest
+from depositing import Depositing
 
 from dspace_tui.app import DSpaceTui
 
@@ -70,6 +71,8 @@ class FakeDSpace:
     requests: list[str] = field(default_factory=list)
     # The paths that only answer to who is logged in
     private: set[str] = field(default_factory=set)
+    # The paths where every change fails
+    broken: set[str] = field(default_factory=set)
     items: list[dict] = field(default_factory=lambda: [an_item(number) for number in range(1, 26)])
     # The items of each collection
     inside: dict[str, list[str]] = field(default_factory=lambda: {"collection-1": ["item-1", "item-2"]})
@@ -79,11 +82,14 @@ class FakeDSpace:
     # The tokens that still work
     tokens: set[str] = field(default_factory=set)
     token_lifetime: int = 1800
+    depositing: Depositing = field(default_factory=Depositing)
     # Lets a test see the app while the server is still thinking
     ready: threading.Event = field(default_factory=threading.Event)
 
     def search(self, query: dict[str, list[str]]) -> dict:
         found = list(self.items)
+        if query.get("configuration") == ["workspace"]:
+            return self.page_of([*self.depositing.mine(), *found[:1]], query, [])
         if words := query.get("query"):
             found = [item for item in found if words[0].lower() in item["name"].lower()]
         if scope := query.get("scope"):
@@ -93,6 +99,10 @@ class FakeDSpace:
         name, order = query.get("sort", ["dc.title,asc"])[0].split(",")
         if name != "score":
             found.sort(key=lambda item: item["metadata"][name][0]["value"], reverse=order.lower() == "desc")
+        return self.page_of(found, query, self.facets(found))
+
+    @staticmethod
+    def page_of(found: list[dict], query: dict[str, list[str]], facets: list[dict]) -> dict:
         size, page = int(query.get("size", ["20"])[0]), int(query.get("page", ["0"])[0])
         hits = [{"hitHighlights": None, "_embedded": {"indexableObject": item}} for item in found]
         results = {
@@ -100,7 +110,7 @@ class FakeDSpace:
             "page": paged(len(hits), page, size),
             "_links": {},
         }
-        return {"_embedded": {"searchResult": results, "facets": self.facets(found)}, "_links": {}}
+        return {"_embedded": {"searchResult": results, "facets": facets}, "_links": {}}
 
     @staticmethod
     def authors(item: dict) -> list[str]:
@@ -163,7 +173,10 @@ def server() -> Iterator[FakeDSpace]:
 
         def do_POST(self):
             fake.requests.append(self.path)
-            sent = parse_qs(self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode())
+            if "/authn/" not in self.path:
+                self.change("POST")
+                return
+            sent = parse_qs(self.body().decode())
             if self.path.endswith("/logout"):
                 fake.tokens.clear()
                 self.answer(204, b"")
@@ -173,6 +186,28 @@ def server() -> Iterator[FakeDSpace]:
                 self.answer(200, b"", {"Authorization": f"Bearer {token}"})
             else:
                 self.answer(401, b"")
+
+        def do_PATCH(self):
+            fake.requests.append(self.path)
+            self.change("PATCH")
+
+        def do_DELETE(self):
+            fake.requests.append(self.path)
+            self.change("DELETE")
+
+        def body(self) -> bytes:
+            return self.rfile.read(int(self.headers.get("Content-Length") or 0))
+
+        def change(self, method: str) -> None:
+            body = self.body()
+            path, _, query = self.path.partition("?")
+            fake.ready.wait(5)
+            if not self.logged_in:
+                self.answer(401, ERROR)
+            elif path in fake.broken:
+                self.answer(500, {**ERROR, "status": 500, "error": "Broken", "message": "It broke"})
+            else:
+                self.answer(*(fake.depositing.answer(method, path, parse_qs(query), body) or (404, b"")))
 
         def do_GET(self):
             path, _, query = self.path.partition("?")
@@ -187,7 +222,11 @@ def server() -> Iterator[FakeDSpace]:
                 return
             if path != "/server/api":
                 fake.ready.wait(5)
-            status, body = fake.replies.get(path, (404, b"Not found"))
+            status, body = (
+                fake.depositing.answer("GET", path, parse_qs(query), b"")
+                or fake.replies.get(path)
+                or (404, b"Not found")
+            )
             if isinstance(body, Callable):
                 body = body(parse_qs(query))
             self.answer(status, body)
@@ -208,6 +247,13 @@ def server() -> Iterator[FakeDSpace]:
     empty = dso("community", "community-2", 102, {"dc.title": ["Archive"]}, archivedItemsCount=-1)
     collection = dso("collection", "collection-1", 103, {"dc.title": ["[red]Physics"]}, archivedItemsCount=2)
     core, discover = "/server/api/core", "/server/api/discover"
+    vocabulary = {"id": "types", "name": "types", "scrollable": True, "hierarchical": False}
+    types = [
+        {"display": name, "value": name, "otherInformation": {}, "type": "vocabularyEntry"}
+        for name in ("Article", "Book", "Thesis")
+    ]
+    subject = {"display": "Optics", "value": "Physics::Optics", "authority": "optics-1"}
+    subject |= {"otherInformation": {"parent": "Physics"}, "type": "vocabularyEntry"}
     fake.replies = {
         "/server/api": (
             200,
@@ -260,6 +306,13 @@ def server() -> Iterator[FakeDSpace]:
             200,
             a_list("groups", [dso("group", "group-1", 0, {"dc.title": ["Librarians"]}, permanent=False)]),
         ),
+        f"{core}/collections/search/findSubmitAuthorized": (
+            200,
+            lambda query: a_list("collections", [collection] if "zzz" not in str(query) else []),
+        ),
+        "/server/api/submission/vocabularies/types": (200, vocabulary),
+        "/server/api/submission/vocabularies/types/entries": (200, a_list("entries", types)),
+        "/server/api/submission/vocabularies/subjects/entries": (200, a_list("entries", [subject])),
         f"{core}/collections": (200, a_list("collections", [collection])),
         f"{core}/items/item-25": (200, an_item(25)),
         f"{core}/items/item-25/owningCollection": (200, collection),
@@ -300,7 +353,8 @@ class Terminal:
         """Wait until nothing is loading."""
         for _ in range(500):
             await self.pilot.pause(0.01)
-            if not any(worker.is_running for worker in self.app.workers):
+            # The tree of files of Textual has one that never ends
+            if not any(worker.is_running and worker.name != "_loader" for worker in self.app.workers):
                 break
         else:
             raise AssertionError(f"Still working: {[worker.name for worker in self.app.workers]}")
@@ -312,7 +366,15 @@ class Terminal:
             await self.settle()
 
     async def type(self, text: str) -> None:
-        await self.pilot.press(*("space" if key == " " else key for key in text))
+        await self.pilot.press(*({" ": "space", "\n": "enter"}.get(key, key) for key in text))
+
+    async def point(self, selector: str, text: str) -> None:
+        """Put the cursor on the line of a list that has a text, as someone does with the arrows."""
+        widget = self.app.screen.query_one(selector)
+        widget.focus()
+        lines = [str(widget.get_option_at_index(index).prompt) for index in range(widget.option_count)]
+        widget.highlighted = next(index for index, line in enumerate(lines) if text in line)
+        await self.settle()
 
     @property
     def text(self) -> str:
@@ -344,3 +406,10 @@ def terminal():
 def asked(fake: FakeDSpace, path: str) -> list[dict[str, list[str]]]:
     """The queries of the requests to a path."""
     return [parse_qs(urlsplit(request).query) for request in fake.requests if urlsplit(request).path.endswith(path)]
+
+
+async def log_in(here: Terminal) -> None:
+    """Without the keys, which take time. The tests of the login press them."""
+    await here.app.log_in(lambda client: client.login("jane@example.org", "secret"))
+    await here.app.settle()
+    await here.settle()

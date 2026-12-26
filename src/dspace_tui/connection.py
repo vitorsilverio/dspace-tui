@@ -3,6 +3,7 @@
 import asyncio
 import threading
 from collections.abc import Callable
+from collections.abc import Iterable
 from typing import Any
 from typing import TypeVar
 from urllib.parse import urlsplit
@@ -63,6 +64,28 @@ async def in_background(function: Callable[..., T], *args: Any, **kwargs: Any) -
     return await future
 
 
+def together(function: Callable[..., T], things: Iterable[Any]) -> list[T | Exception]:
+    """Call a function with each of a few things at the same time, and wait for all. For use in the background.
+
+    What goes wrong takes the place of the answer.
+    """
+    things = list(things)
+    answers: list[Any] = [None] * len(things)
+
+    def run(place: int, thing: Any) -> None:
+        try:
+            answers[place] = function(thing)
+        except Exception as error:
+            answers[place] = error
+
+    threads = [threading.Thread(target=run, args=numbered, daemon=True) for numbered in enumerate(things)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    return answers
+
+
 async def ask(function: Callable[..., T], *args: Any, **kwargs: Any) -> T:
     """Call a method of dspace-client in the background. Whatever goes wrong becomes a ServerProblem."""
     try:
@@ -90,7 +113,7 @@ def explain(error: Exception) -> str:
             case 401:
                 return "Only people who are logged in can see this. Press l to log in."
             case 403:
-                return "You don't have permission to see this."
+                return "You don't have permission for this."
             case 404:
                 return "The server doesn't have this."
             case status:

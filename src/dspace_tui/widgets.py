@@ -33,6 +33,14 @@ from dspace_tui.session import Session
 
 T = TypeVar("T")
 
+# For the screens with many keys of their own. These work there too, but the footer has no room for them
+QUIET = [
+    Binding("slash", "app.find", "Search", show=False),
+    Binding("r", "reload", "Reload", show=False),
+    Binding("l", "app.account", "Account", show=False),
+    Binding("c", "app.servers", "Servers", show=False),
+]
+
 
 class ServerScreen(Screen[None]):
     """A screen that shows what is on the server."""
@@ -41,6 +49,7 @@ class ServerScreen(Screen[None]):
         Binding("1", "app.go('home')", "Home", show=False),
         Binding("2", "app.go('search')", "Search", show=False),
         Binding("3", "app.go('communities')", "Communities", show=False),
+        Binding("4", "app.go('mine')", "My DSpace", show=False),
         Binding("slash", "app.find", "Search"),
         Binding("r", "reload", "Reload"),
         Binding("l", "app.account", "Account"),
@@ -119,7 +128,7 @@ class Tab(Static):
 class TopBar(Horizontal):
     """The name of the app, the tabs and the server."""
 
-    TABS = {"home": "1 Home", "search": "2 Search", "communities": "3 Communities"}
+    TABS = {"home": "1 Home", "search": "2 Search", "communities": "3 Communities", "mine": "4 My DSpace"}
 
     def __init__(self, tab: str):
         super().__init__()
@@ -138,6 +147,8 @@ class TopBar(Horizontal):
     def show(self) -> None:
         """Say which server it is and who is logged in."""
         info, session = self.app.client.api_info, self.app.session
+        for tab in self.query(Tab):
+            tab.display = tab.tab != "mine" or session is not None or self.tab == "mine"
         self.query_one("#server-name", Static).update(
             Content.assemble(
                 (objects.one_line(info.dspaceName), "bold"),

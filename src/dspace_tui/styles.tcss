@@ -71,7 +71,14 @@ ServersScreen { align: center middle; }
 #known { height: auto; max-height: 14; }
 #connecting { height: auto; padding: 0 2; }
 
-LoginScreen, AccountScreen { align: center middle; }
+/* My DSpace */
+#waiting, MyDSpaceScreen #preview { width: 1fr; }
+#form { width: 1fr; }
+#state { height: auto; }
+#help { height: 1fr; }
+#actions { height: auto; }
+
+LoginScreen, AccountScreen, Question, Editor, FileChooser, Finder { align: center middle; }
 .dialog {
     width: 64;
     max-width: 95%;
@@ -83,10 +90,24 @@ LoginScreen, AccountScreen { align: center middle; }
     .note { height: auto; margin-bottom: 1; color: $foreground 60%; }
     .warning { height: auto; margin-bottom: 1; color: $text-warning; }
     .message { height: auto; }
+    TextArea { height: 8; background: $background; }
+    TextArea.long { height: 14; }
+    TextArea:focus { background-tint: $background 0%; }
+    DirectoryTree { height: 16; }
+    #text {
+        height: auto;
+        max-height: 60vh;
+        scrollbar-size-vertical: 1;
+        scrollbar-background: $background;
+        scrollbar-color: $panel-lighten-2;
+    }
 }
 
+Editor .dialog, FileChooser .dialog, Finder .dialog { width: 90; }
+Editor OptionList, Finder OptionList { height: auto; max-height: 14; }
+
 Choice { align: center middle; }
-Choice OptionList { width: 40; height: auto; }
+Choice OptionList { width: 50; max-width: 95%; height: auto; max-height: 90%; }
 
 /* Less room: what matters less goes away */
 .-narrow {
@@ -95,3 +116,5 @@ Choice OptionList { width: 40; height: auto; }
     .side { width: 28; }
 }
 .-short #overview { height: 8; }
+/* Otherwise the answers would push the start of the text out of the window */
+.-short #text { max-height: 40vh; }
