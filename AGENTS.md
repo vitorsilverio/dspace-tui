@@ -1,0 +1,75 @@
+# Working on dspace-tui
+
+A terminal app to explore and manage any DSpace repository, version 7 or later. It should be as pleasant to look at and as
+quick to use as bpytop. Follow these rules whether you are a person or a coding agent.
+
+## What it is, and what it is not
+- **For any DSpace.** Nothing may depend on how one repository is set up. Ask the server what it has, such as its search
+  filters, login methods and entity types, and leave out what it doesn't have.
+- **Built on [dspace-client](https://github.com/vitorsilverio/dspace-client).** The app never calls the REST API by itself.
+  When the library lacks something or has a defect, open an issue or a pull request there, and wait for its next version.
+- **Inspired by [dspace-angular](https://github.com/DSpace/dspace-angular),** the web interface. Look there for what each
+  part has to do and for the names that DSpace users know. Don't copy its code: it has another license.
+- **In English only.** There are no translations.
+
+## The interface
+- **Only show what the user may do.** The server decides that: ask `client.is_authorized`, with the same features that
+  dspace-angular uses. A server can still refuse, so say why when it does.
+- **The keyboard does everything,** and the footer shows the keys of the screen. The mouse works too. The same key does the
+  same thing on every screen.
+- **Never block.** Every call to the server goes through `in_background`, in a worker. Show that something is loading, and
+  let the person leave before it ends.
+- **Every error is a sentence for a person,** which says what happened and what to do. Nothing the server answers may close
+  the app.
+- **Ask before what can't be undone,** and say what is lost.
+- **Use the colors of the theme,** such as `$primary`, and never color alone to say something. Check it at 80 columns and at
+  a wide window, in a dark and in a light theme.
+
+## Security
+- Never write a password or a login token to the disk, to a log or to an error message.
+- Text from a server is not trusted: it goes through `clean`, and into `Content` instead of a string with styles. Otherwise a
+  title in a repository could send commands to the terminal or change the styles.
+- Send the login only to the server that the person chose.
+
+## Every change is tested
+| Tests | Command | What they are for |
+| --- | --- | --- |
+| Unit | `poetry run pytest` | What the screens show and do, against the simulated server in `tests/conftest.py`. No network |
+| Demo | `poetry run pytest -m demo` | That it opens real content on [demo.dspace.org](https://demo.dspace.org) |
+| Server | `poetry run pytest -m server` | Everything on a disposable DSpace in Docker. The README says how to start it |
+
+- Test through the interface, with the keys that a person presses. See `run_test` in Textual.
+- The simulated server only knows what we told it. Copy its answers from a real one, and don't call something done until it
+  ran on a real one.
+- A bug fix starts with a test that fails because of the bug.
+- The demo site is shared by everyone. Only read from it, and never log out there, because that ends the sessions of
+  everyone who uses the same account. Its content changes, so don't expect a specific item.
+- Never skip or loosen a test to make the checks pass.
+
+## Code
+- `src/dspace_tui/cli.py`: the command and its arguments.
+- `src/dspace_tui/app.py`: the app.
+- `src/dspace_tui/connection.py`: connecting to a server, and calls that don't block. It turns what can go wrong into
+  sentences.
+- `src/dspace_tui/text.py`: text that comes from a server.
+- Each screen has its own module.
+
+## Before a pull request
+```
+poetry run ruff format .
+poetry run ruff check .
+poetry run pytest
+poetry run python scripts/check_licenses.py
+```
+- Work on a branch, and open a pull request to `main` with the milestone of its version. Don't stack pull requests. The
+  maintainer reviews and merges them.
+- Show pictures of the screens that changed. The `add-screen` skill says how to make them.
+- Update the README when what the app does changes.
+- A new dependency needs a license compatible with MIT, and a good reason.
+- The pull request with the main part of a version also sets its number in `pyproject.toml`. Don't create a release or publish
+  to PyPI: the maintainer decides when.
+
+## Skills
+Step-by-step instructions for agents are in `.claude/skills`:
+- `add-screen`: add a screen or a new part of the app.
+- `update-dspace-client`: use a new version of the library.

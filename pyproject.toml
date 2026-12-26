@@ -1,0 +1,58 @@
+[project]
+name = "dspace-tui"
+# Becomes 0.1.0 with the public part, so that nothing can be published before it
+version = "0.0.0"
+description = "Explore and manage any DSpace repository from the terminal"
+license = "MIT"
+authors = [{ name = "Vítor", email = "vitor.silverio.rodrigues@gmail.com" }]
+readme = "README.md"
+requires-python = ">=3.11,<4.0"
+keywords = ["dspace", "repository", "terminal", "tui"]
+dependencies = [
+    # Before its 1.0.0, a new version can change existing methods
+    "dspace-client >=0.4.0,<0.7.0",
+    "httpx >=0.24.1,<1.0",
+    "textual >=8.2,<9.0",
+]
+
+[project.urls]
+Repository = "https://github.com/vitorsilverio/dspace-tui"
+
+[project.scripts]
+dspace-tui = "dspace_tui.cli:main"
+
+[tool.poetry]
+packages = [{ include = "dspace_tui", from = "src" }]
+
+[tool.poetry.group.dev.dependencies]
+pytest = "^9.0"
+pytest-asyncio = "^1.5"
+ruff = "==0.17.8"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["scripts"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-m 'not demo and not server'"
+markers = [
+    "demo: read-only checks against demo.dspace.org (needs network)",
+    "server: checks on a disposable DSpace (needs Docker)",
+]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+# Listed explicitly so that a new ruff release does not change the rules
+select = ["E", "F", "W", "I", "UP", "B", "D101"]
+
+[tool.ruff.lint.per-file-ignores]
+"{scripts/*,tests/*}" = ["D"]
+
+[tool.ruff.lint.isort]
+force-single-line = true
+
+[build-system]
+requires = ["poetry-core>=2.0"]
+build-backend = "poetry.core.masonry.api"

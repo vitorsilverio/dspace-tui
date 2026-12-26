@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- What the repository has when it starts -->
+<import_structure>
+  <community>
+    <name>Theses</name>
+    <collection><name>Physics</name></collection>
+    <collection><name>Biology</name></collection>
+  </community>
+</import_structure>
