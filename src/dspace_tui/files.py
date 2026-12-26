@@ -1,15 +1,18 @@
 """The files of an item, to add, describe, sort and delete them."""
 
+import asyncio
 from pathlib import Path
 
 from dspace import DSpaceBitstream
 from dspace import DSpaceBundle
 from textual.binding import Binding
-from textual.content import Content
 
 from dspace_tui import objects
 from dspace_tui.connection import ServerProblem
 from dspace_tui.connection import Upload
+from dspace_tui.connection import every
+from dspace_tui.connection import none_failed
+from dspace_tui.connection import together
 from dspace_tui.dialogs import Choice
 from dspace_tui.dialogs import FileChooser
 from dspace_tui.dialogs import Question
@@ -19,6 +22,7 @@ from dspace_tui.manage import ObjectEditor
 from dspace_tui.manage import allowed
 from dspace_tui.manage import attempt
 from dspace_tui.metadata import MetadataScreen
+from dspace_tui.motion import uploading
 from dspace_tui.policies import PermissionsScreen
 from dspace_tui.rows import FormList
 from dspace_tui.rows import Row
@@ -59,13 +63,17 @@ class FilesScreen(ManageScreen):
             self.bundles = found
             self.show()
 
-    def find(self) -> list[tuple[DSpaceBundle, list[DSpaceBitstream], str | None]]:
+    async def find(self) -> list[tuple[DSpaceBundle, list[DSpaceBitstream], str | None]]:
         client = self.client
-        found = []
-        for bundle in client.iterate(client.get_item_bundles(self.obj, size=100)):
-            files = list(client.iterate(client.get_bundle_bitstreams(bundle, size=100)))
-            first = client.get_primary_bitstream(bundle)
-            found.append((bundle, files, first.uuid if first else None))
+
+        async def read(bundle: DSpaceBundle) -> tuple[DSpaceBundle, list[DSpaceBitstream], str | None]:
+            files, first = await asyncio.gather(
+                every(client, client.get_bundle_bitstreams(bundle, size=100)), client.get_primary_bitstream(bundle)
+            )
+            return bundle, files, first.uuid if first else None
+
+        bundles = await every(client, client.get_item_bundles(self.obj, size=100))
+        found = none_failed(await together(read, bundles))
         return sorted(found, key=lambda one: one[0].name != MAIN)
 
     def show(self) -> None:
@@ -95,8 +103,8 @@ class FilesScreen(ManageScreen):
         user = self.app.session.user if self.app.session else ""
         may: set[str] = set()
 
-        def ask() -> None:
-            may.update(allowed(self.client, user, file, "canEditMetadata", "canManagePolicies", "canDelete"))
+        async def ask() -> None:
+            may.update(await allowed(self.client, user, file, "canEditMetadata", "canManagePolicies", "canDelete"))
 
         if not await attempt(self, ask):
             return
@@ -161,15 +169,17 @@ class FilesScreen(ManageScreen):
     async def upload(self, path: Path) -> None:
         client = self.client
 
-        def send(file: Upload) -> None:
-            bundles = client.iterate(client.get_item_bundles(self.obj, size=100))
-            bundle = next((bundle for bundle in bundles if bundle.name == MAIN), None)
-            client.upload_bitstream(bundle or client.create_bundle(self.obj, MAIN), file, name=path.name)
+        async def send(file: Upload) -> None:
+            # Closed here, because this goes on when the person leaves the screen
+            with file:
+                bundles = await every(client, client.get_item_bundles(self.obj, size=100))
+                bundle = next((bundle for bundle in bundles if bundle.name == MAIN), None)
+                bundle = bundle or await client.create_bundle(self.obj, MAIN)
+                await client.upload_bitstream(bundle, file, name=path.name)
 
         try:
-            with Upload(path) as file:
-                self.uploading = file
-                await self.app.ask(send, file)
+            self.uploading = Upload(path)
+            await self.app.change(send, self.uploading)
         except (ServerProblem, OSError) as problem:
             self.notify(str(problem), title="Not uploaded", severity="error", markup=False)
         else:
@@ -181,5 +191,4 @@ class FilesScreen(ManageScreen):
     def show_upload(self) -> None:
         """How far the upload is."""
         file = self.uploading
-        text = f"Uploading {file.path.name}  {file.part:.0%}" if file else ""
-        self.query_one("#form").border_subtitle = Content(text)
+        self.query_one("#form").border_subtitle = uploading(self, file) if file else ""

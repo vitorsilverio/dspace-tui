@@ -445,13 +445,18 @@ def terminal():
     from contextlib import asynccontextmanager
 
     @asynccontextmanager
-    async def opened(address: str | None, size: tuple[int, int] = (150, 45)):
+    async def opened(
+        address: str | None, size: tuple[int, int] = (150, 45), moving: bool = False, settled: bool = True
+    ):
         app = DSpaceTui(address)
+        # The tests of what moves turn it on
+        app.animation_level = "full" if moving else "none"
         text = ""
         try:
             async with app.run_test(size=size) as pilot:
                 here = Terminal(app, pilot)
-                await here.settle()
+                if settled:
+                    await here.settle()
                 try:
                     yield here
                 except BaseException:

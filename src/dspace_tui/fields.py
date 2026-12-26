@@ -285,15 +285,15 @@ class ListEditor(Editor):
         return [value.value for value in self.chosen] != self.before
 
     async def load(self) -> None:
-        self.say("Loading…")
+        self.wait("Loading…")
         client = self.app.client
         vocabulary = self.metadata.controlledVocabulary
 
-        def ask() -> tuple[bool, list[VocabularyEntry]]:
-            if not client.get_vocabulary(vocabulary).scrollable:
+        async def ask() -> tuple[bool, list[VocabularyEntry]]:
+            if not (await client.get_vocabulary(vocabulary)).scrollable:
                 return False, []
             entries: list[VocabularyEntry] = []
-            for entry in client.iterate(client.get_vocabulary_entries(vocabulary, size=100)):
+            async for entry in client.iterate(await client.get_vocabulary_entries(vocabulary, size=100)):
                 entries.append(entry)
                 if len(entries) == self.MOST:
                     # The person types to find the others

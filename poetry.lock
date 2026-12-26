@@ -70,14 +70,14 @@ files = [
 
 [[package]]
 name = "dspace-client"
-version = "0.8.0"
+version = "0.9.0"
 description = "DSpace Rest Client for Python"
 optional = false
 python-versions = "<4.0,>=3.11"
 groups = ["main"]
 files = [
-    {file = "dspace_client-0.8.0-py3-none-any.whl", hash = "sha256:229ab8babf9ffe5ef429d316d01ae8c5ab66feb4b567847c600633532f639aca"},
-    {file = "dspace_client-0.8.0.tar.gz", hash = "sha256:c8a1331862d95531f42d63f3ac0f74a2cb8cb915034298f2e10affefb7109c6f"},
+    {file = "dspace_client-0.9.0-py3-none-any.whl", hash = "sha256:cbbf9c95fb3946fcb56ce154d7f9c6ff64946d61a4975a4975a3d3877e61486f"},
+    {file = "dspace_client-0.9.0.tar.gz", hash = "sha256:bee335b57c4b12ffd2ed529d77d86abf94566eb62973ccbc2dcab63c25140b96"},
 ]
 
 [package.dependencies]
@@ -1349,4 +1349,4 @@ images = ["pillow", "textual-image"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11,<4.0"
-content-hash = "412dab0aebc22bb6b65ff9750ac4ff3c72f63915695fcac4a917524f44646be6"
+content-hash = "41452f62b1cc1d331179a61a9cefe0ae7a3a9a59665d2e5f7a0eb476cd9151b3"

@@ -74,6 +74,7 @@ The footer shows the other keys of each screen, and the mouse works too.
 | 0.2.0 | Login with a password, LDAP or a browser window, and a menu that only shows what the user may do |
 | 0.3.0 | Submissions and review |
 | 0.4.0 | Content administration: communities, collections, items, files and their permissions |
+| 0.4.1 | Animations while things load, and faster screens |
 | 0.5.0 | Users, groups, metadata fields and file formats |
 | 0.6.0 | System administration: processes, import and export, curation, reports, statistics, audit, health and alerts |
 | 0.7.0 | Integrations: quality assurance, suggestions, COAR Notify, ORCID and OAI |

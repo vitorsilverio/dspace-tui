@@ -1,5 +1,6 @@
 """All the metadata of an object, to change any of it."""
 
+from dspace import DSpaceMetadataSchema
 from dspace import DSpaceObject
 from dspace import Metadata
 from dspace import MetadataPatch
@@ -12,6 +13,9 @@ from textual.widgets import TextArea
 
 from dspace_tui import objects
 from dspace_tui.connection import ServerProblem
+from dspace_tui.connection import every
+from dspace_tui.connection import none_failed
+from dspace_tui.connection import together
 from dspace_tui.dialogs import Editor
 from dspace_tui.dialogs import Question
 from dspace_tui.manage import NOT_NOW
@@ -82,12 +86,15 @@ class ValueEditor(Editor):
         """The names of all the fields, so that the suggestions come at once."""
         client = self.app.client
 
-        def ask() -> list[str]:
-            return sorted(
-                ".".join(part for part in (schema.prefix, field.element, field.qualifier) if part)
-                for schema in client.iterate(client.get_metadata_schemas(size=100))
-                for field in client.iterate(client.get_metadata_fields(schema.prefix, size=100))
-            )
+        async def names(schema: DSpaceMetadataSchema) -> list[str]:
+            fields = await every(client, client.get_metadata_fields(schema.prefix, size=100))
+            return [
+                ".".join(part for part in (schema.prefix, field.element, field.qualifier) if part) for field in fields
+            ]
+
+        async def ask() -> list[str]:
+            schemas = await every(client, client.get_metadata_schemas(size=100))
+            return sorted(name for found in none_failed(await together(names, schemas)) for name in found)
 
         try:
             self.names = await self.app.ask(ask)
@@ -144,7 +151,7 @@ class ValueEditor(Editor):
                 else Metadata(value=text, language=language or None)
             )
             patch = MetadataPatch(op=PatchOperation.REPLACE, path=f"/metadata/{self.field}/{self.place}", value=value)
-        self.saved = await self.app.ask(update, client, self.obj, [patch])
+        self.saved = await self.app.change(update, client, self.obj, [patch])
 
 
 class MetadataList(ManageList):
@@ -225,11 +232,11 @@ class MetadataScreen(ManageScreen):
     async def do_remove(self, field: str, place: int, value: Metadata) -> None:
         now: list[DSpaceObject] = []
 
-        def do() -> None:
-            now.append(fetch(self.client, self.obj))
+        async def do() -> None:
+            now.append(await fetch(self.client, self.obj))
             if values_in(now[0], field)[place : place + 1] == [value]:
                 patch = MetadataPatch(op=PatchOperation.REMOVE, path=f"/metadata/{field}/{place}")
-                now.append(update(self.client, self.obj, [patch]))
+                now.append(await update(self.client, self.obj, [patch]))
 
         if await attempt(self, do):
             self.obj = now[-1]

@@ -217,6 +217,31 @@ async def test_uploads_to_an_item_without_files(server, terminal, managed, tmp_p
         assert here.notices[-1] == "The server answered 500: It broke"
 
 
+@pytest.mark.parametrize("fails", [False, True])
+async def test_an_upload_goes_on_after_leaving(server, terminal, managed, tmp_path, fails):
+    (tmp_path / "map.txt").write_text("a map")
+    async with terminal(server.url) as here:
+        await open_item(here)
+        await choose(here, "Files")
+        bundle = managed.lists["core/items/item-25/bundles"][0]["uuid"]
+        path = f"core/bundles/{bundle}/bitstreams"
+        before = len(managed.lists[path])
+        if fails:
+            server.broken.add(f"/server/api/{path}")
+        server.ready.clear()
+        await here.press("u")
+        here.app.screen.query_one("Input").value = str(tmp_path / "map.txt")
+        await here.pilot.press("enter")
+        await here.pilot.pause(0.2)
+        await here.press("escape")
+        server.ready.set()
+        while here.app.changes:
+            await here.pilot.pause(0.01)
+        assert len(managed.lists[path]) == before + (not fails)
+        # Nobody is on the screen that would say it
+        assert here.notices == (["The server answered 500: It broke"] if fails else [])
+
+
 # Permissions
 
 
