@@ -50,6 +50,7 @@ nav:
       - Manage the content: content.md
       - People, groups and registries: administration.md
       - The system and its processes: system.md
+      - Other systems: integrations.md
   - Keys: keys.md
   - Problems and answers: help.md
 

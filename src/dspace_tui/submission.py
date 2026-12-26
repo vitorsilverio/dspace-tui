@@ -19,6 +19,8 @@ from dspace import Submission
 from dspace import SubmissionFile
 from dspace import SubmissionForm
 from dspace import SubmissionSection
+from dspace.dspace_objects import NotifyService
+from dspace.dspace_objects import SubmissionNotifyPattern
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal
@@ -30,9 +32,11 @@ from textual.widgets import OptionList
 from textual.widgets import Static
 
 from dspace_tui import fields
+from dspace_tui import notify
 from dspace_tui import objects
 from dspace_tui.connection import ServerProblem
 from dspace_tui.connection import Upload
+from dspace_tui.connection import every
 from dspace_tui.connection import none_failed
 from dspace_tui.connection import together
 from dspace_tui.dialogs import Choice
@@ -57,7 +61,7 @@ STEPS = {
     "duplicates": "Possible duplicates",
     "identifiers": "Identifiers",
     "custom-url": "Address of the page",
-    "coarnotify": "Notifications to other services",
+    "coarnotify": "Requests to other services",
     "opfPolicy": "Policies of the publisher",
     "sherpaPolicy": "Policies of the publisher",
 }
@@ -98,6 +102,8 @@ class SubmissionScreen(ServerScreen):
         self.forms: dict[str, SubmissionForm] = {}
         self.collection: DSpaceCollection | None = None
         self.sent_back = ""
+        # What can be asked from other services, each with who does it
+        self.services: list[tuple[SubmissionNotifyPattern, list[NotifyService]]] = []
         # The answer to each change has the whole submission, so they go one after the other
         self.saving = asyncio.Lock()
         self.uploading: Upload | None = None
@@ -151,12 +157,31 @@ class SubmissionScreen(ServerScreen):
         )
         steps = definition.sections
         with_form = [step.id for step in steps if step.sectionType == "submission-form"]
-        forms = dict(zip(with_form, none_failed(await together(client.get_submission_form, with_form)), strict=True))
+        forms = {name: await self.find_form(name) for name in with_form}
+        if any(step.sectionType == "coarnotify" for step in steps):
+            self.services = await self.find_services()
         history = objects.values(item, "dc.description.provenance")
         # DSpace only writes down there why a reviewer sent it back
         reason = history[-1].partition("reason: ")[2] if history and "Rejected by" in history[-1] else ""
         reason = re.sub(r" on \d{4}-\d\d-\d\dT\S+ \(GMT\)$", "", reason)
         return submission, steps, forms, collection, reason
+
+    async def find_form(self, name: str) -> SubmissionForm:
+        """The fields of a step.
+
+        DSpace can answer with another form when it is asked for two at the same time, by this app or by someone else.
+        """
+        for _ in range(3):
+            form = await self.client.get_submission_form(name)
+            if form.id == name:
+                break
+        return form
+
+    async def find_services(self) -> list[tuple[SubmissionNotifyPattern, list[NotifyService]]]:
+        client = self.client
+        patterns = (await client.get_submission_notify_options()).patterns
+        found = await together(lambda one: every(client, client.find_notify_services(one.pattern, size=100)), patterns)
+        return [(pattern, some) for pattern, some in zip(patterns, none_failed(found), strict=True) if some]
 
     # What is on the screen
 
@@ -199,6 +224,8 @@ class SubmissionScreen(ServerScreen):
                 found = (content or {}).get("potentialDuplicates") or []
                 names = [objects.one_line(duplicate.get("title")) for duplicate in found]
                 return [heading, *(Row("Has almost the same title", name) for name in names)] if names else []
+            case "coarnotify":
+                return [heading, *self.request_rows(content or {}, can_change)] if self.services else []
             case "identifiers":
                 found = (content or {}).get("identifiers") or []
                 values = [(entry.get("identifierType"), entry.get("value")) for entry in found]
@@ -295,6 +322,39 @@ class SubmissionScreen(ServerScreen):
                 )
             )
         return rows
+
+    def request_rows(self, content: dict, can_change: bool) -> list[Row]:
+        """What other services are asked for when the item is in the repository, such as a review."""
+        rows = []
+        for pattern, services in self.services:
+            chosen = content.get(pattern.pattern) or []
+            names = [objects.one_line(one.name) for one in services if one.id in chosen]
+            rows.append(
+                Row(
+                    notify.pattern_name(pattern.pattern),
+                    ", ".join(names) or "Don't ask for it",
+                    help="Another service gets the request when the item is in the repository.\n\n"
+                    + "\n\n".join(f"{one.name}\n{one.description or ''}".strip() for one in services),
+                    open=(lambda one=pattern, all=services, ids=chosen: self.choose_service(one, all, ids))
+                    if can_change
+                    else None,
+                )
+            )
+        return rows
+
+    def choose_service(self, pattern: SubmissionNotifyPattern, services: list[NotifyService], ids: list[int]) -> None:
+        choices = {str(one.id): f"{'✓' if one.id in ids else ' '} {objects.one_line(one.name)}" for one in services}
+
+        def chosen(which: str | None) -> None:
+            if which is None:
+                return
+            one = int(which)
+            # Choosing it again takes it out
+            others = [other for other in ids if other != one] if pattern.multipleRequest else []
+            new = others if one in ids else [*others, one]
+            self.change(self.client.set_submission_notify_services, pattern.pattern, new)
+
+        self.app.push_screen(Choice(notify.pattern_name(pattern.pattern), choices), chosen)
 
     def show_state(self) -> None:
         missing = sum(len(error.paths) or 1 for error in self.submission.errors)

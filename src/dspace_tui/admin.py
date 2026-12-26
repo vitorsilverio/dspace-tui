@@ -19,6 +19,7 @@ from textual.widgets import Input
 from textual.widgets import OptionList
 from textual.widgets.option_list import Option
 
+from dspace_tui import notify
 from dspace_tui import objects
 from dspace_tui import system
 from dspace_tui.connection import ServerProblem
@@ -35,10 +36,12 @@ from dspace_tui.people import find_people
 from dspace_tui.people import group_boxes
 from dspace_tui.people import person_boxes
 from dspace_tui.people import with_names
+from dspace_tui.quality import Quality
 from dspace_tui.sections import Record
 from dspace_tui.sections import Section
 from dspace_tui.sections import pick
 from dspace_tui.session import Session
+from dspace_tui.suggestions import Suggestions
 from dspace_tui.widgets import QUIET
 from dspace_tui.widgets import ResultList
 from dspace_tui.widgets import ServerScreen
@@ -295,6 +298,10 @@ SECTIONS: list[Section] = [
     system.Alerts(),
     system.Audit(),
     system.Reports(),
+    Quality(),
+    Suggestions(),
+    notify.Services(),
+    notify.Messages(),
 ]
 
 

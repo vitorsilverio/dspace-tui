@@ -22,6 +22,7 @@ from dspace_tui.connection import ServerProblem
 from dspace_tui.connection import every
 from dspace_tui.details import Details
 from dspace_tui.dialogs import Choice
+from dspace_tui.harvest import HarvestScreen
 from dspace_tui.manage import COLLECTION
 from dspace_tui.manage import COMMUNITY
 from dspace_tui.manage import Confirmation
@@ -46,6 +47,7 @@ MANAGE = {
     "metadata": "All its metadata…",
     "canManagePolicies": "Permissions…",
     "roles": "Roles: administrators, reviewers…",
+    "harvest": "Copy items from another repository…",
     "canDelete": "Delete it…",
 }
 
@@ -263,6 +265,7 @@ class CommunitiesScreen(ServerScreen):
         obj = self.current
         may = self.may | ({"metadata"} if "canEditMetadata" in self.may else set())
         may |= {"roles"} if obj and roles.roles_of(obj, self.may) else set()
+        may |= {"harvest"} if obj and obj.type == "collection" and "administratorOf" in self.may else set()
         may |= {"top"} if self.is_administrator else set()
         choices = {name: label for name, label in MANAGE.items() if name in may}
         if obj and "administratorOf" in self.may:
@@ -292,6 +295,8 @@ class CommunitiesScreen(ServerScreen):
                 self.app.push_screen(PermissionsScreen(obj, "communities"))
             case "roles":
                 self.app.push_screen(roles.RolesScreen(obj, "communities", self.may))
+            case "harvest":
+                self.app.push_screen(HarvestScreen(obj, "communities"), lambda _: self.action_reload())
             case "canDelete":
                 self.delete(node)
             case action if action in batch.ACTIONS:

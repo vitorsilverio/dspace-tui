@@ -36,6 +36,7 @@ from dspace_tui.item import ItemScreen
 from dspace_tui.item import free_path
 from dspace_tui.mine import MyDSpaceScreen
 from dspace_tui.motion import Skeleton
+from dspace_tui.profile import ProfileScreen
 from dspace_tui.search import SearchScreen
 from dspace_tui.servers import ServersScreen
 from dspace_tui.session import Session
@@ -276,6 +277,9 @@ class DSpaceTui(App[None]):
 
     async def _find(self, **what) -> None:
         (await self.search_screen()).find(**what)
+
+    def open_profile(self) -> None:
+        self.push_screen(ProfileScreen(self.tab))
 
     def open_item(self, item: DSpaceObject) -> None:
         behind, screen = self.screen, ItemScreen(item, tab=self.tab)

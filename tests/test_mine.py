@@ -50,6 +50,15 @@ async def test_who_may_not_submit_does_not_see_how(server, terminal):
         assert "No reviews wait for you." in here.text
 
 
+async def test_asks_again_when_the_server_gives_another_form(server, terminal):
+    server.depositing.add(1, dc_title="Half done")
+    server.depositing.mixed_up = 2
+    async with terminal(server.url) as here:
+        await log_in(here)
+        await here.press("4", "enter")
+        assert "Title" in here.text and "Wrong" not in here.text
+
+
 async def test_starts_a_submission(server, terminal):
     async with terminal(server.url) as here:
         await log_in(here)

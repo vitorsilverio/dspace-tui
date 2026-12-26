@@ -45,7 +45,8 @@ quick to use as bpytop. Follow these rules whether you are a person or a coding 
 
 - `tests/depositing.py` is the part of the simulated server for submissions and reviews, `tests/managing.py` the one for the
   administration of the content, `tests/administering.py` the one for people, groups and registries, and `tests/running.py` the
-  one for scripts, statistics and the state of the server.
+  one for scripts, statistics and the state of the server, and `tests/integrating.py` the one for the other systems. The
+  disposable DSpace has its own simulated systems, in `tests/docker/services.py`.
 - Test through the interface, with the keys that a person presses. See `run_test` in Textual. The tests turn off what moves,
   and `terminal(..., moving=True)` turns it on.
 - The simulated server only knows what we told it. Copy its answers from a real one, and don't call something done until it
@@ -82,6 +83,9 @@ quick to use as bpytop. Follow these rules whether you are a person or a coding 
 - `src/dspace_tui/processes.py` and `batch.py`: running a script and following its process, and what scripts do with an item, a
   collection or a community.
 - `src/dspace_tui/statistics.py`: the visits and downloads.
+- `src/dspace_tui/quality.py`, `suggestions.py`, `notify.py` and `harvest.py`: what other systems say about the items, the
+  publications that they found, the messages of COAR Notify, and the collections that copy from another repository.
+- `src/dspace_tui/profile.py`: the researcher profile of who is logged in, and what goes from it to ORCID.
 - `src/dspace_tui/rows.py`: the list of names with their values that these screens and the submission form have.
 - `src/dspace_tui/servers.py`, `home.py`, `search.py`, `communities.py` and `item.py`: one for each screen. `details.py` is
   the text about an item that some of them show.

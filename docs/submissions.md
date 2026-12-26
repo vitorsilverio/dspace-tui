@@ -33,6 +33,10 @@ Press `u` and type the path of the file, or choose it in the tree. Then press `e
 opens first, or say who can open it: everyone, everyone from a day on (an embargo), everyone until a day, or only
 administrators. The repository decides which of these it offers. `del` removes a file.
 
+## Ask for a review of someone else
+Some repositories work with [services that review articles](integrations.md#coar-notify). In **Requests to other services**,
+press `enter` and choose who gets the request when the item is in the repository. Choosing one again takes it out.
+
 ## Send it
 Read the license of the repository and grant it, if it asks for one, and press `ctrl+s`. The item goes to a
 [review](reviews.md), or straight into the repository when the collection has none.

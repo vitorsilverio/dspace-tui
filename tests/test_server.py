@@ -1,15 +1,23 @@
 """Checks on a disposable DSpace. The README says how to start it. Run with ``pytest -m server``."""
 
 import base64
+import json
 import os
 import time
+from contextlib import suppress
 from datetime import date
 from datetime import timedelta
 
 import pytest
+from dspace import DSpaceApiError
 from dspace import DSpaceClient
+from dspace import Metadata
+from dspace import MetadataPatch
 from dspace.content import CollectionAction
 from dspace.dspace_objects import EndpointGroup
+
+from dspace_tui.quality import EventsScreen
+from dspace_tui.submission import SubmissionScreen
 
 # In one process, because the tests share what is on the server
 pytestmark = [pytest.mark.server, pytest.mark.xdist_group("server")]
@@ -612,3 +620,284 @@ async def test_shows_how_the_system_is(terminal):
             await here.press("escape", "enter", "t")
             assert "Statistics: Zebrafish" in here.text
             assert "Downloads" in here.text
+
+
+# The other systems are the ones in docker/services.py
+
+
+def an_event(item, topic: str, **message: str) -> dict:
+    """What OpenAIRE says about an item, as the server imports it."""
+    about = {"originalId": f"oai:www.openstarts.units.it:{item.handle}", "title": item.name}
+    return {**about, "topic": topic, "trust": 0.9, "message": message}
+
+
+async def again_until(here, text: str, *keys: str) -> None:
+    """Load the screen again until it has a text, because the index of the server takes a moment."""
+    for _ in range(60):
+        if text in here.text:
+            return
+        await here.pilot.pause(0.5)
+        await here.press("r", *keys)
+    raise AssertionError(here.text)
+
+
+@pytest.fixture
+def admin():
+    with DSpaceClient(SERVER) as client:
+        client.login("admin@example.org", "admin")
+        yield client
+
+
+@pytest.fixture
+def studies(admin):
+    """A community with collections of publications, projects and people."""
+    community = admin.create_community({"dc.title": "Studies"})
+    kinds = {"Publication": "Articles", "Project": "Projects", "Person": "Researchers"}
+    collections = {
+        kind: admin.create_collection({"dc.title": name, "dspace.entity.type": kind}, community)
+        for kind, name in kinds.items()
+    }
+    yield {**collections, None: admin.create_collection({"dc.title": "Everything else"}, community)}
+    admin.delete_community(community)
+
+
+def needs_dspace_8(client) -> None:
+    if client.api_info.dspaceVersion.startswith("DSpace 7"):
+        pytest.skip("DSpace 7 doesn't have it")
+
+
+def run(client, *script) -> None:
+    process = client.wait_for_process(client.run_script(*script), timeout=60, interval=0.5)
+    assert process.processStatus == "COMPLETED", client.get_process_output(process)
+
+
+async def choose_found(here, text: str) -> None:
+    """Look for something in the window that is open, and choose it."""
+    here.app.screen.query_one("Input").value = text
+    await here.pilot.pause(0.5)
+    await here.settle()
+    await here.point("OptionList", text)
+    await here.press("enter")
+
+
+async def test_improves_the_items(terminal, admin, studies):
+    needs_dspace_8(admin)
+    # DSpace 8 and 9 don't take the kind of the collection, and only a publication can have a project
+    night = {"dc.title": "Reefs at night", "dspace.entity.type": "Publication"}
+    item = admin.create_item(night, studies["Publication"])
+    admin.create_item({"dc.title": "Reef watch", "dspace.entity.type": "Project"}, studies["Project"])
+    events = [
+        an_event(item, "ENRICH/MISSING/ABSTRACT", **{"abstracts[0]": "They glow."}),
+        an_event(item, "ENRICH/MISSING/PROJECT", **{"projects[0].title": "Reef watch"}),
+    ]
+    run(admin, "import-openaire-events", None, {"-f": ("events.json", json.dumps(events).encode())})
+    async with terminal(SERVER) as here:
+        await log_in(here, "admin@example.org", "admin")
+        await here.press("5")
+        await here.point("#sections", "Quality assurance")
+        await again_until(here, "Missing projects")
+        here.app.open_item(item)
+        await here.settle()
+        await choose(here, "What waits for a decision")
+        await here.point("#form", "They glow.")
+        await here.press("enter", "enter")
+        assert admin.get_item(item).metadata["dc.description.abstract"][0].value == "They glow."
+        await here.point("#form", "Reef watch")
+        await here.press("enter")
+        await here.point("OptionList", "Choose a project")
+        await here.press("enter")
+        await choose_found(here, "Reef watch")
+        assert "Link the item to Reef watch" in here.text
+        await here.press("enter")
+        assert "Nothing waits for a decision here." in here.text
+
+        # A reader asks for something that only the managers can do
+        await here.app.log_in(lambda client: client.login("reader@example.org", "Reader-password-1"))
+        await here.app.settle()
+        await here.settle()
+        here.app.open_item(item)
+        await here.settle()
+        await choose(here, "Ask to withdraw it")
+        await here.type("It has a mistake")
+        await here.press("ctrl+s")
+        assert "waits for the managers" in here.notices[-1]
+        # What was open under it loads again for who is logged in now
+        await here.app.log_in(lambda client: client.login("admin@example.org", "admin"))
+        await here.app.settle()
+        await here.settle()
+        await here.app.push_screen(EventsScreen("home", item=item))
+        await here.settle()
+        await again_until(here, "It has a mistake")
+        await here.press("enter")
+        await here.point("OptionList", "Withdraw the item")
+        await here.press("enter", "up", "enter")
+        assert admin.get_item(item).withdrawn
+
+
+async def test_takes_a_suggested_publication(terminal, admin, studies):
+    needs_dspace_8(admin)
+    person = admin.create_item({"dc.title": "Doe, Zelda", "dspace.entity.type": "Person"}, studies["Person"])
+    script = ("import-loader-suggestions", {"-l": "openaire", "-s": person.uuid})
+    if admin.api_info.dspaceVersion.startswith("DSpace 8"):
+        script = ("import-openaire-suggestions", {"-s": person.uuid})
+    async with terminal(SERVER) as here:
+        for _ in range(20):
+            # The script only sees who is in the index of the search
+            run(admin, *script)
+            if admin.find_suggestion_targets(person).objects:
+                break
+        await log_in(here, "admin@example.org", "admin")
+        await here.press("5")
+        await here.point("#sections", "Suggested publications")
+        await again_until(here, "Doe, Zelda")
+        await here.point("#records", "Doe, Zelda")
+        await here.press("enter")
+        assert "100% · 2020 · Doe, Zelda" in here.text
+        await here.press("enter", "enter")
+        await choose_found(here, "Articles")
+        assert "Suggested publication" in here.text
+        assert "Articles" in here.text
+        admin.delete_submission(here.app.screen.submission)
+
+
+async def test_asks_another_service_for_a_review(terminal, admin, studies, tmp_path):
+    needs_dspace_8(admin)
+    for service in admin.get_notify_services(size=100).objects:
+        admin.delete_notify_service(service)
+    (tmp_path / "text.txt").write_text("words")
+    async with terminal(SERVER, size=(150, 60)) as here:
+        await log_in(here, "admin@example.org", "admin")
+        await here.press("5")
+        await here.point("#sections", "Notify services")
+        await here.press("enter", "a")
+        inbox = "http://services:9000/inbox"
+        await fill_boxes(here, name="Open Reviews", ldnUrl=inbox, lowerIp="0.0.0.0", upperIp="255.255.255.255")
+        await here.point("#form", "Review ")
+        await here.press("enter")
+        await fill_boxes(here, when="asked")
+        assert "When someone asks for it in a submission" in here.text
+
+        submission = admin.create_submission(studies[None])
+        fields = {"dc.title": "Shells", "dc.date.issued": "2026", "dc.type": "Article"}
+        await here.app.push_screen(SubmissionScreen(submission))
+        await here.settle()
+        await here.point("#form", "Review ")
+        await here.press("enter", "enter")
+        assert "Open Reviews" in here.text
+        submission = admin.fill_submission(admin.get_submission(submission), fields)
+        submission = admin.upload_submission_file(submission, b"words", "text.txt")
+        item = admin.get_submission_item(submission)
+        admin.submit(admin.accept_submission_license(submission))
+
+        await here.press("escape", "escape")
+        await here.point("#sections", "Notify messages")
+        await again_until(here, "Shells")
+        await again_until(here, "done")
+        await here.point("#records", "Shells")
+        await here.press("enter")
+        for text in ("Offer, review", "Open Reviews", "Shells"):
+            assert text in here.text
+        here.app.open_item(item)
+        await here.settle()
+        await again_until(here, "Review: Open Reviews")
+        await here.press("escape", "escape")
+        await here.point("#sections", "Notify services")
+        await here.press("enter", "delete", "up", "enter")
+        assert admin.get_notify_services().objects == []
+
+
+async def test_copies_items_from_another_repository(terminal, admin, studies):
+    async with terminal(SERVER) as here:
+        await log_in(here, "admin@example.org", "admin")
+        await here.press("3")
+        await go_to(here, "Studies")
+        await here.press("space")
+        await go_to(here, "Projects")
+        await here.pilot.pause(0.3)
+        await here.settle()
+        await choose(here, "Copy items from another repository")
+        await here.press("enter")
+        await fill_boxes(here, source="http://services:9000/oai", set="books")
+        assert "There is no answer at this address" in here.text
+        await fill_boxes(here, set="articles")
+        assert "Simple Dublin Core" in here.text
+        await here.press("n", "enter")
+        await has_ended(here)
+        await here.press("escape")
+        assert str(date.today().year) in here.text
+        await here.press("delete", "up", "enter")
+        assert "No other repository" in here.text
+        await here.press("escape")
+        await go_to(here, "Projects")
+        await again_until(here, "Harvested publication")
+
+
+@pytest.fixture
+def no_profile(admin):
+    me = admin.get_current_user()
+
+    def take_out() -> None:
+        # Without its item too, or the next login would make it the profile again
+        with suppress(DSpaceApiError):
+            item = admin.get_profile_item(me)
+            admin.delete_profile(me)
+            admin.delete_item(item)
+
+    take_out()
+    yield
+    take_out()
+
+
+async def test_a_profile_that_goes_to_orcid(terminal, admin, studies, no_profile):
+    me = admin.get_current_user()
+    person = {"dc.title": "Admin, Zoe", "dspace.entity.type": "Person", "person.email": me.email}
+    async with terminal(SERVER) as here:
+        await log_in(here, "admin@example.org", "admin")
+        # With this item before the login, the server would already make it the profile
+        item = admin.create_item(person, studies["Person"])
+        await here.press("l")
+        await here.point("OptionList", "Your researcher profile")
+        await here.press("enter")
+        for _ in range(60):
+            await here.press("enter")
+            if "Admin, Zoe" in here.text:
+                break
+            # The index doesn't have the item yet
+            await here.press("escape")
+            await here.pilot.pause(0.5)
+        await here.point("OptionList", "Admin, Zoe")
+        await here.press("enter")
+        assert "Not connected" in here.text
+        # On the web, ORCID gives the code of the person
+        admin.connect_orcid(me, "0000-0002-1825-0097")
+        await here.press("r")
+        await here.point("#form", "When it is sent")
+        await here.press("enter")
+        await fill_boxes(here, biographical=True)
+        assert "Names, country and keywords" in here.text
+        words = [
+            MetadataPatch(op="add", path="/metadata/dc.subject/-", value=Metadata(value=word))
+            for word in ("Sea", "Sun")
+        ]
+        admin.update_item_metadata(item, words)
+        await here.press("r")
+        assert "Waiting to go to ORCID (2)" in here.text
+        await here.point("#form", "Add Sea")
+        await here.press("enter")
+        assert here.notices[-1] == "It is in ORCID now"
+        await here.point("#form", "Add Sun")
+        await here.press("delete")
+        assert "Waiting to go to ORCID (0)" in here.text
+        await here.point("#form", "Your ORCID iD")
+        await here.press("delete", "up", "enter")
+        assert "Not connected" in here.text
+
+
+async def test_gives_a_doi(terminal, admin, studies):
+    item = admin.create_item({"dc.title": "Waves"}, studies["Publication"])
+    async with terminal(SERVER) as here:
+        await log_in(here, "admin@example.org", "admin")
+        here.app.open_item(item)
+        await here.settle()
+        await choose(here, "Give it a DOI")
+        assert "10.5072/dspace/" in here.text
