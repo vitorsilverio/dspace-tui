@@ -351,10 +351,16 @@ class Terminal:
 
     async def settle(self) -> None:
         """Wait until nothing is loading."""
-        for _ in range(500):
+        idle = 0
+        for _ in range(1000):
             await self.pilot.pause(0.01)
             # The tree of files of Textual has one that never ends
             if not any(worker.is_running and worker.name != "_loader" for worker in self.app.workers):
+                idle += 1
+            else:
+                idle = 0
+            # What just ended can open a screen, which starts to load only after it is drawn
+            if idle == 4:
                 break
         else:
             raise AssertionError(f"Still working: {[worker.name for worker in self.app.workers]}")
@@ -395,10 +401,19 @@ def terminal():
     @asynccontextmanager
     async def opened(address: str | None, size: tuple[int, int] = (150, 45)):
         app = DSpaceTui(address)
-        async with app.run_test(size=size) as pilot:
-            here = Terminal(app, pilot)
-            await here.settle()
-            yield here
+        text = ""
+        try:
+            async with app.run_test(size=size) as pilot:
+                here = Terminal(app, pilot)
+                await here.settle()
+                try:
+                    yield here
+                except BaseException:
+                    text = f"{here.text}\n{here.notices}"
+                    raise
+        finally:
+            # Textual keeps what is printed while the app runs
+            print(text)
 
     return opened
 

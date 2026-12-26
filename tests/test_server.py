@@ -40,7 +40,6 @@ def content():
 
 async def test_recent_submissions(terminal):
     async with terminal(SERVER) as here:
-        print(here.text)
         assert "Zebrafish study 21" in here.text
         assert "Zimmer, Zoe" in here.text
         assert "2020" in here.text
@@ -53,7 +52,6 @@ async def test_searches_and_downloads(terminal, folder):
         await here.press("slash")
         await here.type("zebrafish")
         await here.press("enter")
-        print(here.text)
         assert "1-20 of 22" in here.text
         filters = here.app.screen.query_one("#filters")
         filters.focus()
@@ -63,12 +61,10 @@ async def test_searches_and_downloads(terminal, folder):
         await here.press("enter")
         assert "1-11 of 11" in here.text
         await here.press("x", "s")
-        print(here.text)
         assert "Sort by" in here.text
         await here.press("escape", "slash")
         await here.type(" 21")
         await here.press("enter", "enter")
-        print(here.text)
         assert "zebra.txt" in here.text
         assert "Test collection" in here.text
         await here.press("d")
@@ -83,7 +79,6 @@ async def test_goes_down_the_tree(terminal):
         await here.settle()
         assert "For the tests" in here.text
         await here.press("space", "down")
-        print(here.text)
         assert "Test collection" in here.text
         assert "1-20 of 22" in here.text
         await here.press("f")
@@ -104,7 +99,6 @@ async def test_an_administrator(terminal):
         await log_in(here, "admin@example.org", "admin")
         assert "● Test Admin" in here.text
         await here.press("l")
-        print(here.text)
         assert "Administrator" in here.text
         assert "Administer the whole repository" in here.text
         await here.press("enter")
@@ -119,7 +113,6 @@ async def test_a_user_without_permissions(terminal):
         await here.press("enter")
         assert "● Rita Reader" in here.text
         await here.press("l")
-        print(here.text)
         assert "Administer" not in here.text
         await here.press("down", "enter")
         assert "not logged in" in here.text
@@ -163,7 +156,6 @@ async def test_from_a_submission_to_the_repository(terminal, deposits, tmp_path)
     async with terminal(SERVER) as here:
         await log_in(here, "sue@example.org", "Reader-password-1")
         await here.press("4", "a", "enter", "enter")
-        print(here.text)
         assert "Reviewed theses" in here.text
         await fill_in(here, "Title", "Stripes in the dark")
         await fill_in(here, "Author", "Zimmer, Zoe\nZabala, Zac")
@@ -177,7 +169,6 @@ async def test_from_a_submission_to_the_repository(terminal, deposits, tmp_path)
         await here.press("enter")
         await here.point("#form", "Not granted")
         await here.press("enter", "up", "enter")
-        print(here.text)
         for text in ("Stripes in the dark", "Zimmer, Zoe; Zabala, Zac", "ISSN: 1234-5678", "thesis.txt", "Ready."):
             assert text in here.text
         await here.press("ctrl+s", "enter")
@@ -204,7 +195,6 @@ async def test_from_a_submission_to_the_repository(terminal, deposits, tmp_path)
                 await here.press("escape")
                 await here.point("#actions", "Approve")
                 await here.press("enter", "enter")
-            print(here.text)
             assert "Stripes" not in here.text
             await here.press("l", "enter")
             await log_in(here, "sue@example.org", "Reader-password-1")
@@ -213,6 +203,5 @@ async def test_from_a_submission_to_the_repository(terminal, deposits, tmp_path)
                 await here.press("enter")
                 assert "Too dark" in here.text
                 await here.press("ctrl+s", "enter", "l", "enter")
-        print(here.text)
         assert "Stripes in the dark, revised" in here.text
         assert "In the repository" in here.text
