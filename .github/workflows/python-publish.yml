@@ -1,9 +1,11 @@
-# Publishes to PyPI when a GitHub release is published
+# Publishes to PyPI when a GitHub release is published. The workflow of release-updates.yml starts it for its releases
 name: Upload Python Package
 
 on:
   release:
     types: [published]
+  # On a tag. With a branch, the first job stops it
+  workflow_dispatch:
 
 permissions:
   contents: read

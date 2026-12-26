@@ -127,6 +127,9 @@ Publish a [release](https://github.com/vitorsilverio/dspace-tui/releases/new) wi
 the pull request that sets that version in `pyproject.toml`. The workflow runs every check and sends the package to PyPI.
 It stops before that if the tag and the version differ.
 
+An update of Dependabot that changes which versions of other packages the app accepts makes its own release. `AGENTS.md` says
+how.
+
 PyPI has to trust the workflow, which is set up once in the
 [publishing settings](https://pypi.org/manage/account/publishing/) of the maintainer's account: project `dspace-tui`, owner
 `vitorsilverio`, repository `dspace-tui`, workflow `python-publish.yml` and environment `pypi`.
