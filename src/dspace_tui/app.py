@@ -110,6 +110,8 @@ class DSpaceTui(App[None]):
         self.owner: str | None = None
         # The files that are being downloaded
         self.downloads: dict[str, Download] = {}
+        # The first item with a thumbnail that can't be shown, where it says how to see it
+        self.item_without_picture = ""
         # What is being changed on the server
         self.changes: set[asyncio.Task] = set()
         self.register_theme(THEME)

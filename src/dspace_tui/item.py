@@ -191,9 +191,15 @@ class ItemScreen(ServerScreen):
 
     async def load_thumbnail(self) -> None:
         # Most items have none, so nothing says that it is loading or that it failed
-        if images.available():
-            with suppress(ServerProblem):
-                self.query_one("#thumbnail", Picture).show(await self.app.ask(self.find_thumbnail))
+        with suppress(ServerProblem):
+            widget = self.query_one("#thumbnail", Picture)
+            if images.available():
+                widget.show(await self.app.ask(self.find_thumbnail))
+            elif self.app.item_without_picture in ("", self.item.uuid) and (text := images.how_to_install()):
+                # Once is enough for who doesn't want them
+                if await self.app.ask(self.client.get_item_thumbnail, self.item):
+                    self.app.item_without_picture = self.item.uuid
+                    widget.say(text)
 
     async def find_thumbnail(self) -> Any:
         thumbnail = await self.client.get_item_thumbnail(self.item)

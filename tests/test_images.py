@@ -72,8 +72,33 @@ async def test_a_thumbnail_that_is_too_large(server, terminal, thumbnail):
         assert not asked(server, "/bitstreams/small/content")
 
 
-async def test_without_the_optional_part(server, terminal, thumbnail, monkeypatch):
+async def test_without_the_optional_part_it_says_once_how_to_have_it(server, terminal, thumbnail, monkeypatch):
     monkeypatch.setattr(images, "available", lambda: False)
+    monkeypatch.setattr(images.sys, "version_info", (3, 12))
+    monkeypatch.setattr(images, "find_spec", lambda name: None)
+    server.replies["/server/api/core/items/item-24/thumbnail"] = (200, thumbnail)
+    async with terminal(server.url) as here:
+        await here.press("enter")
+        text = " ".join(here.text.split())
+        assert "To see the picture here:" in text
+        assert '"dspace-tui[images]"' in text
+        assert not asked(server, "/bitstreams/small/content")
+        await here.press("r")
+        assert "To see the picture here:" in here.text
+        await here.press("escape", "down", "enter")
+        assert "To see the picture here:" not in here.text
+
+
+def test_the_command_keeps_the_other_parts(monkeypatch):
+    monkeypatch.setattr(images, "available", lambda: False)
+    monkeypatch.setattr(images.sys, "version_info", (3, 12))
+    monkeypatch.setattr(images, "find_spec", lambda name: name == "playwright")
+    assert "dspace-tui[browser,images]" in images.how_to_install()
+
+
+async def test_without_the_optional_part_nor_a_python_for_it(server, terminal, thumbnail, monkeypatch):
+    monkeypatch.setattr(images, "available", lambda: False)
+    monkeypatch.setattr(images.sys, "version_info", (3, 11))
     async with terminal(server.url) as here:
         await here.press("enter")
         assert "thesis.pdf" in here.text

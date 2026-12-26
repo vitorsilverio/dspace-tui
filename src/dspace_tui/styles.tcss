@@ -63,6 +63,7 @@ Input.box:focus { background-tint: $background 0%; }
     align-horizontal: center;
     display: none;
     & > * { width: auto; height: auto; max-height: 16; }
+    & > Static { width: 100%; padding: 0 2; color: $foreground 60%; }
 }
 #place { height: auto; }
 #case { width: 2fr; }

@@ -77,6 +77,8 @@ Install the part that draws them, which needs Python 3.12 or later, together wit
 ```
 pipx install --force "dspace-tui[browser,images]"
 ```
+Without this part, the first item with a thumbnail says how to install it.
+
 The terminal decides how they look. kitty, WezTerm, iTerm2, Konsole, foot, Windows Terminal, the terminal of Visual Studio Code
 and xterm show the picture itself. The others, such as GNOME Terminal, show colored blocks. Inside tmux it depends on how tmux
 was set up.
