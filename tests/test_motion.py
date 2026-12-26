@@ -30,10 +30,9 @@ async def test_the_first_time_has_the_shape_of_a_list(server, terminal):
     server.ready.clear()
     async with terminal(server.url, moving=True, settled=False) as here:
         await until(here, lambda: here.app.screen.query("#recent") and here.app.screen.query_one("#recent").loading)
-        await here.pilot.pause()
-        assert "▄▄▄▄" in here.text
+        await until(here, lambda: "▄▄▄▄" in here.text)
         # It is still a box, with its name
-        assert "Recent submissions" in here.text
+        await until(here, lambda: "Recent submissions" in here.text)
         server.ready.set()
         await until(here, lambda: "Item number 25" in here.text)
         await until(here, lambda: "▄▄▄▄" not in here.text)
@@ -52,8 +51,7 @@ async def test_what_was_there_stays_while_it_loads_again(server, terminal):
         await until(here, lambda: not here.app.asking)
         # The light goes on to the end of the line, and then the title is as before
         await until(here, lambda: not here.app.screen.query_one("#recent").sweep.is_moving)
-        await here.pilot.pause()
-        assert top_of(here, "#recent").startswith("╭─ Recent submissions ──")
+        await until(here, lambda: top_of(here, "#recent").startswith("╭─ Recent submissions ──"))
         assert "━" not in top_of(here, "#recent")
         assert here.app.screen.query_one("#recent").highlighted == 1
 
@@ -66,17 +64,14 @@ async def test_a_title_that_changes_on_the_way_stays(server, terminal):
         box.border_title = "Another"
         motion.refreshing(box, False)
         await until(here, lambda: not box.sweep.is_moving)
-        await here.pilot.pause()
-        assert top_of(here, "#recent").startswith("╭─ Another ──")
+        await until(here, lambda: top_of(here, "#recent").startswith("╭─ Another ──"))
 
 
 async def test_numbers_and_meters_grow_to_what_they_are(server, terminal):
     async with terminal(server.url, moving=True) as here:
         await until(here, lambda: here.app.screen.query_one("#repository").counted == 1)
         await until(here, lambda: here.app.screen.query_one("#dates").grown == 1)
-        await here.pilot.pause()
-        assert "25 items" in here.text
-        assert "█" in here.text
+        await until(here, lambda: "25 items" in here.text and "█" in here.text)
 
 
 @pytest.mark.parametrize("seconds", [0, 0.05, 0.1, 0.2, 0.4])
