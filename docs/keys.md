@@ -28,6 +28,7 @@ The footer shows the main keys of each screen. The mouse works too.
 | `space` | Open or close a community, in the tree |
 | `f` | Search inside a community or collection, in the tree |
 | `t` | Visits and downloads, on the home page and in the tree |
+| `w` | Find the items with a wrong date, on the home page, when they spoil the chart |
 
 ## An item
 | Key | What it does |

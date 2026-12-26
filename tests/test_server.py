@@ -65,6 +65,25 @@ async def test_recent_submissions(terminal):
         assert "21-" in here.text
 
 
+async def test_items_with_a_wrong_date(terminal):
+    with DSpaceClient(SERVER) as client:
+        client.login("admin@example.org", "admin")
+        community = client.create_community({"dc.title": "Wrong dates"})
+        try:
+            collection = client.create_collection({"dc.title": "Wrong dates"}, community)
+            for issued in ("0025-02-27", "[1998]", "9999"):
+                client.create_item({"dc.title": f"From {issued}", "dc.date.issued": issued}, collection)
+            time.sleep(3)
+            async with terminal(SERVER) as here:
+                assert "Last 100 years" in here.text
+                assert "2000-20" in here.text
+                await here.press("w")
+                assert all(f"From {issued}" in here.text for issued in ("0025-02-27", "[1998]", "9999"))
+                assert "1-3 of 3" in here.text
+        finally:
+            client.delete_community(community)
+
+
 async def test_searches_and_downloads(terminal, folder):
     async with terminal(SERVER) as here:
         await here.press("slash")
