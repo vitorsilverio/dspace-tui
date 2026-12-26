@@ -322,6 +322,70 @@ async def test_moves_what_waits_for_a_review(terminal, waiting, tmp_path):
         assert "Slow stripes" in here.text
 
 
+@pytest.fixture
+def mistakes(admin):
+    """A collection with an item where a lot is wrong, and another one that is fine."""
+    community = admin.create_community({"dc.title": "Mistakes"})
+    collection = admin.create_collection({"dc.title": "Old articles"}, community)
+    wrong = {
+        "dc.title": "On  &amp;  stripes",
+        "dc.contributor.author": "ZÃ©, Ana",
+        "dc.date.issued": "[2019]",
+        "dc.subject": ["Zebras", "Stripes", "Zebras", "Light", "Zebras"],
+        "dc.identifier.issn": "03785955",
+        "dc.type": "Article",
+    }
+    fine = {"dc.title": "On dots", "dc.contributor.author": "Zimmer, Zoe", "dc.date.issued": "2020"}
+    item = admin.create_item(wrong, collection)
+    admin.create_item({**fine, "dc.subject": "Dots", "dc.type": "Article"}, collection)
+    # The search takes a moment to have them
+    for _ in range(60):
+        if admin.search(dso_type="item", scope=collection).page.totalElements == 2:
+            break
+        time.sleep(0.5)
+    yield item
+    admin.delete_community(community)
+
+
+async def test_corrects_the_metadata(terminal, admin, mistakes):
+    def texts(field: str) -> list[str]:
+        return [value.value for value in admin.get_item(mistakes).metadata[field]]
+
+    before = {field: texts(field) for field in ("dc.title", "dc.contributor.author", "dc.date.issued", "dc.subject")}
+    async with terminal(SERVER, size=(150, 60)) as here:
+        await log_in(here, "admin@example.org", "admin")
+        await here.press("5")
+        await here.point("#sections", "Metadata check-up")
+        await here.point("#records", "Mistakes")
+        await here.press("enter")
+        rows = {row.label: row.value for row in here.app.screen.query_one("#form").rows}
+        assert (rows["A title"], rows["An abstract"], rows["A file"]) == ("0", "2", "2")
+        assert rows["Dates out of the search"] == "1"
+        await here.point("#form", "An abstract")
+        await here.press("enter")
+        assert "On dots" in here.text
+        await here.press("escape")
+        await here.point("#form", "Read the items")
+        await here.press("enter")
+        for name in ("Extra spaces", "Codes of HTML", "Broken accents", "Dates that are", "ISSNs", "Repeated values"):
+            await here.point("#form", name)
+            await here.press("enter", "a", "ctrl+s", "enter")
+            assert "Nothing more to correct here." in here.text
+            await here.press("escape")
+        assert texts("dc.title") == ["On & stripes"]
+        assert texts("dc.contributor.author") == ["Zé, Ana"]
+        assert texts("dc.date.issued") == ["2019"]
+        assert texts("dc.identifier.issn") == ["0378-5955"]
+        assert texts("dc.subject") == ["Zebras", "Stripes", "Light"]
+
+        # The last change is the first one of the list
+        for name in ("Repeated values", "ISSNs", "Dates that are", "Broken accents", "Codes of HTML", "Extra spaces"):
+            await here.point("#form", f"· {name}")
+            await here.press("enter", "enter")
+        assert {field: texts(field) for field in before} == before
+        assert "Changes that you made" not in here.text
+
+
 async def test_manages_the_content(terminal, tmp_path):
     (tmp_path / "map.txt").write_text("a map")
     (tmp_path / "notes.txt").write_text("some notes")

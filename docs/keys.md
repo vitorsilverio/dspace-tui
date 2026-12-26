@@ -72,6 +72,16 @@ The footer shows the main keys of each screen. The mouse works too.
 | `f` | Search in them |
 | `x` | Take off every filter |
 
+## Metadata check-up
+| Key | What it does |
+| --- | --- |
+| `space` | Mark a value to correct |
+| `a` | Mark all the ones with a suggestion, or none |
+| `ctrl+s` | Correct the marked ones, after a question |
+| `e` | Write what the value should be |
+| `p` | Pause, while it reads or corrects |
+| `d` | Save the list to a CSV file |
+
 ## Submissions
 | Key | What it does |
 | --- | --- |

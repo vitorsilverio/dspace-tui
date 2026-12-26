@@ -176,6 +176,8 @@ class Managing:
             found.append(new)
         elif change["op"] == "remove":
             del found[int(place)]
+        elif change["op"] == "move":
+            found.insert(int(place), found.pop(int(change["from"].rsplit("/", 1)[1])))
         else:
             found[int(place)] = new
         if not found:

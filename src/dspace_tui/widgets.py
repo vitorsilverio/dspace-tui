@@ -349,6 +349,70 @@ class ResultList(ServerList):
             self.post_message(self.PageTurned(self.page + pages))
 
 
+class MarkList(ResultList):
+    """A list where the person marks the ones to do something about. The marks stay in the other pages."""
+
+    BINDINGS = [
+        Binding("enter", "select", "Open"),
+        Binding("space", "mark", "Mark"),
+        Binding("a", "mark_all", "Mark all"),
+        Binding("n,right", "turn(1)", "Next", show=False),
+        Binding("p,left", "turn(-1)", "Previous", show=False),
+    ]
+
+    class MarksChanged(Message):
+        """There are more or fewer marks."""
+
+    def __init__(self, **kwargs: Any):
+        super().__init__(**kwargs)
+        self.marked: dict[str, Any] = {}
+
+    @property
+    def current(self) -> Any | None:
+        return self.items[self.highlighted] if self.items and self.highlighted is not None else None
+
+    @property
+    def chosen(self) -> list[Any]:
+        """The ones with a mark, or the one with the cursor when there are none."""
+        return list(self.marked.values()) or [one for one in (self.current,) if one is not None]
+
+    def everything(self) -> Sequence[Any]:
+        """What ``mark_all`` marks."""
+        return self.items
+
+    def mark_of(self, item: Any) -> tuple[str, str] | str:
+        return ("✓ ", "bold $text-success") if item.uuid in self.marked else ""
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        return bool(self.items) if action in ("mark", "mark_all") else True
+
+    def action_mark(self) -> None:
+        item = self.current
+        if self.marked.pop(item.uuid, None) is None:
+            self.marked[item.uuid] = item
+        self.marks_changed()
+        self.action_cursor_down()
+
+    def action_mark_all(self) -> None:
+        """All of them, or none when all are marked already."""
+        these = {item.uuid: item for item in self.everything()}
+        if these.keys() <= self.marked.keys():
+            self.marked = {uuid: item for uuid, item in self.marked.items() if uuid not in these}
+        else:
+            self.marked |= these
+        self.marks_changed()
+
+    def unmark(self, *items: Any) -> None:
+        for item in items:
+            self.marked.pop(item.uuid, None)
+        self.marks_changed()
+
+    def marks_changed(self) -> None:
+        if not self.sentence:
+            self.draw_again()
+        self.post_message(self.MarksChanged())
+
+
 class FacetList(ServerList):
     """The values of one or more facets, each with a meter of how many items have it."""
 

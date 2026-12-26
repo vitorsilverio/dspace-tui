@@ -23,6 +23,7 @@ from textual.widget import Widget
 from dspace_tui.account import AccountScreen
 from dspace_tui.account import LoginScreen
 from dspace_tui.admin import AdminScreen
+from dspace_tui.checkup import Checkup
 from dspace_tui.communities import CommunitiesScreen
 from dspace_tui.connection import LoginEnded
 from dspace_tui.connection import LoginNeeded
@@ -110,6 +111,8 @@ class DSpaceTui(App[None]):
         self.owner: str | None = None
         # The files that are being downloaded
         self.downloads: dict[str, Download] = {}
+        # What was found in the metadata until now
+        self.checkup: Checkup | None = None
         # The first item with a thumbnail that can't be shown, where it says how to see it
         self.item_without_picture = ""
         # What is being changed on the server
@@ -226,6 +229,7 @@ class DSpaceTui(App[None]):
 
     async def change_session(self, client: AsyncDSpaceClient, session: Session | None) -> None:
         old, self.client, self.session = self.client, client, session
+        self.checkup = None
         self.session_changed.publish(session)
         await old.close()
 

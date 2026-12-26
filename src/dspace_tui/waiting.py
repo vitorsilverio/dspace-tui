@@ -1,7 +1,6 @@
 """What is not in the repository yet, whoever sent it: how long it waits, for whom, and what to do about it."""
 
 import asyncio
-import csv
 from collections.abc import Awaitable
 from collections.abc import Callable
 from collections.abc import Iterable
@@ -10,7 +9,6 @@ from dataclasses import dataclass
 from dataclasses import field
 from datetime import UTC
 from datetime import datetime
-from pathlib import Path
 
 from dspace import AsyncDSpaceClient
 from dspace import ClaimedTask
@@ -34,7 +32,6 @@ from textual.widgets import Input
 from textual.widgets import Static
 
 from dspace_tui import objects
-from dspace_tui.connection import LoginEnded
 from dspace_tui.connection import ServerProblem
 from dspace_tui.connection import every
 from dspace_tui.connection import none_failed
@@ -43,16 +40,16 @@ from dspace_tui.details import Details
 from dspace_tui.dialogs import Choice
 from dspace_tui.dialogs import Finder
 from dspace_tui.dialogs import Question
-from dspace_tui.item import downloads_folder
-from dspace_tui.item import free_path
+from dspace_tui.manage import do_each
 from dspace_tui.review import ReviewScreen
 from dspace_tui.search import SearchScreen
 from dspace_tui.sections import Record
 from dspace_tui.sections import Section
 from dspace_tui.sections import pick
+from dspace_tui.sheet import write_sheet
 from dspace_tui.widgets import QUIET
 from dspace_tui.widgets import FacetList
-from dspace_tui.widgets import ResultList
+from dspace_tui.widgets import MarkList
 from dspace_tui.widgets import ServerScreen
 from dspace_tui.widgets import TopBar
 
@@ -326,24 +323,11 @@ async def reviewers(client: AsyncDSpaceClient, case: Case) -> dict[str, DSpaceEP
     return {person.uuid: person for person in people}
 
 
-class CaseList(ResultList):
-    """What waits, two lines each, with a mark on the ones to do something about."""
-
-    BINDINGS = [
-        Binding("enter", "select", "Open"),
-        Binding("space", "screen.mark", "Mark"),
-        Binding("n,right", "turn(1)", "Next", show=False),
-        Binding("p,left", "turn(-1)", "Previous", show=False),
-    ]
-
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-        self.marked: dict[str, Case] = {}
+class CaseList(MarkList):
+    """What waits, two lines each."""
 
     def two_lines(self, item: Case, width: int) -> Content:
-        is_marked = item.uuid in self.marked
-        mark = ("✓ ", "bold $text-success") if is_marked else ""
-        title = Content.assemble(mark, (item.title, "bold"))
+        title = Content.assemble(self.mark_of(item), (item.title, "bold"))
         title = title.truncate(width - len(item.age) - 1, ellipsis=True, pad=True)
         about = " · ".join(name for name in (named(item.collection), name_of(item.submitter)) if name)
         second = Content.assemble(item.status, "  " if about else "", (about, "$foreground 60%"))
@@ -363,7 +347,6 @@ class WaitingScreen(SearchScreen):
     BINDINGS = [
         Binding("escape", "dismiss", "Back"),
         Binding("e", "manage", "Manage"),
-        Binding("a", "mark_all", "Mark all"),
         Binding("f", "query", "Find"),
         Binding("d", "save", "Save list"),
         # The orders of the server have nothing about the time
@@ -446,7 +429,7 @@ class WaitingScreen(SearchScreen):
             await self.app.ask(complete, self.client, case)
             if case in self.results.items:
                 self.results.draw_again()
-                if case is self.current:
+                if case is self.results.current:
                     self.show_preview(case)
 
         await together(load, [case for case in cases if not case.complete])
@@ -462,11 +445,6 @@ class WaitingScreen(SearchScreen):
         self.query_one("#query").focus()
 
     # The one with the cursor
-
-    @property
-    def current(self) -> Case | None:
-        widget = self.results
-        return widget.items[widget.highlighted] if widget.items and widget.highlighted is not None else None
 
     def show_preview(self, case: Case | None) -> None:
         super().show_preview(case.item if case else None)
@@ -490,44 +468,19 @@ class WaitingScreen(SearchScreen):
 
     # Choosing some
 
-    @property
-    def chosen(self) -> list[Case]:
-        """The ones with a mark, or the one with the cursor when there are none."""
-        return list(self.results.marked.values()) or [case for case in (self.current,) if case]
-
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        if action in ("mark_all", "manage", "save") and self.is_mounted:
+        if action in ("manage", "save") and self.is_mounted:
             return bool(self.results.items)
         return True
 
-    def action_mark(self) -> None:
-        widget, case = self.results, self.current
-        if case is None:
-            return
-        if widget.marked.pop(case.uuid, None) is None:
-            widget.marked[case.uuid] = case
-        self.show_marks()
-        widget.action_cursor_down()
-
-    def action_mark_all(self) -> None:
-        """All of this page, or none of it when all are marked already."""
-        widget = self.results
-        page = {case.uuid: case for case in widget.items}
-        if page.keys() <= widget.marked.keys():
-            widget.marked = {uuid: case for uuid, case in widget.marked.items() if uuid not in page}
-        else:
-            widget.marked |= page
-        self.show_marks()
-
-    def show_marks(self) -> None:
+    def on_mark_list_marks_changed(self) -> None:
         many = len(self.results.marked)
         self.results.border_title = Content(f"{self.heading} · {many:,} marked" if many else self.heading)
-        self.results.draw_again()
 
     # Doing something about them
 
     def action_manage(self) -> None:
-        self.start(self.choose_action(self.chosen), "manage")
+        self.start(self.choose_action(self.results.chosen), "manage")
 
     async def choose_action(self, cases: list[Case]) -> None:
         client, user = self.client, self.app.session.user
@@ -627,28 +580,10 @@ class WaitingScreen(SearchScreen):
     async def do_all(
         self, cases: list[Case], function: Callable[[AsyncDSpaceClient, Case], Awaitable[None]], done: str
     ) -> None:
-        """One at a time, so that it can stop when something is wrong with the server or with the login."""
-        widget, good, bad = self.results, 0, []
-        for number, case in enumerate(cases, 1):
-            if len(cases) > 1:
-                widget.border_subtitle = f"{number:,} of {len(cases):,}"
-            try:
-                await self.app.change(function, self.client, case)
-            except LoginEnded:
-                bad.append("Your login ran out.")
-                break
-            except ServerProblem as problem:
-                bad.append(f"{case.title}: {problem}")
-            else:
-                good += 1
-                widget.marked.pop(case.uuid, None)
-        if good:
-            self.notify(f"{good:,} of {len(cases):,}" if len(cases) > 1 else cases[0].title, title=done, markup=False)
-        if bad:
-            # The marks of these stay
-            text = "\n".join(bad[:3]) + (f"\nand {len(bad) - 3:,} more" if len(bad) > 3 else "")
-            self.notify(text, title="Not done", severity="error", markup=False)
-        self.show_marks()
+        async def do(case: Case) -> None:
+            await function(self.client, case)
+
+        self.results.unmark(*await do_each(self, self.results, cases, do, done))
         self.action_reload()
 
     # Taking the list somewhere else
@@ -682,7 +617,8 @@ class WaitingScreen(SearchScreen):
 
         try:
             found = await self.app.ask(find)
-            path = write_list(downloads_folder(), sorted(found, key=lambda case: -case.days))
+            found.sort(key=lambda case: -case.days)
+            path = write_sheet("waiting-submissions.csv", COLUMNS, map(row_of, found))
         except (ServerProblem, OSError) as problem:
             self.notify(str(problem), title="Not saved", severity="error", markup=False)
         else:
@@ -702,29 +638,17 @@ def how_many(some: list[Case], cases: list[Case]) -> str:
     return f" ({len(some):,} of {len(cases):,})" if len(some) < len(cases) else ""
 
 
-def plain(text: str) -> str:
-    """A title that starts like a formula would be one in a spreadsheet."""
-    return f"'{text}" if text.startswith(("=", "+", "-", "@")) else text
-
-
-def write_list(folder: Path, cases: Iterable[Case]) -> Path:
-    path = free_path(folder, "waiting-submissions.csv")
-    # With the mark that Excel needs to read the accents
-    with path.open("w", newline="", encoding="utf-8-sig") as file:
-        rows = csv.writer(file)
-        rows.writerow(COLUMNS)
-        for case in cases:
-            row = (
-                case.title,
-                f"{case.since.astimezone():%Y-%m-%d}" if case.since else "",
-                str(case.days),
-                case.state,
-                case.step_name,
-                case.with_whom,
-                named(case.collection),
-                name_of(case.submitter),
-                objects.one_line(case.submitter.email) if case.submitter else "",
-                case.item.uuid or "",
-            )
-            rows.writerow(plain(cell) for cell in row)
-    return path
+def row_of(case: Case) -> tuple[str, ...]:
+    """The line of a submission in a spreadsheet."""
+    return (
+        case.title,
+        f"{case.since.astimezone():%Y-%m-%d}" if case.since else "",
+        str(case.days),
+        case.state,
+        case.step_name,
+        case.with_whom,
+        named(case.collection),
+        name_of(case.submitter),
+        objects.one_line(case.submitter.email) if case.submitter else "",
+        case.item.uuid or "",
+    )
