@@ -23,6 +23,19 @@ def test_an_object_with_almost_nothing():
     assert objects.web_address("https://example.org", empty) is None
 
 
+@pytest.mark.parametrize(
+    "fields, name",
+    [
+        ({"person.familyName": "Doe", "person.givenName": "Jane"}, "Doe, Jane"),
+        ({"person.familyName": "Doe"}, "Doe"),
+        ({"organization.legalName": "Doe Institute"}, "Doe Institute"),
+    ],
+)
+def test_the_name_of_a_person_or_organization(fields, name):
+    metadata = {field: [Metadata(value=value)] for field, value in fields.items()}
+    assert objects.title(DSpaceObject(type="item", metadata=metadata)) == name
+
+
 def test_web_address_is_only_a_web_page():
     item = DSpaceObject(type="item", handle="123/4 5")
     assert objects.web_address("https://example.org/", item) == "https://example.org/handle/123/4%205"

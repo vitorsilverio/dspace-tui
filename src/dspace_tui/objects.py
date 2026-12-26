@@ -46,7 +46,9 @@ def first(obj: DSpaceObject, *fields: str) -> str:
 
 
 def title(obj: DSpaceObject) -> str:
-    return first(obj, "dc.title") or one_line(obj.name) or "Untitled"
+    """The name of an object. People and organizations have theirs in other fields."""
+    person = ", ".join(name for name in (first(obj, "person.familyName"), first(obj, "person.givenName")) if name)
+    return person or first(obj, "organization.legalName", "dc.title") or one_line(obj.name) or "Untitled"
 
 
 def authors(item: DSpaceObject) -> list[str]:
