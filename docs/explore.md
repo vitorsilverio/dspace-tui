@@ -1,0 +1,43 @@
+# Explore
+
+None of this needs a login. What you see is what the repository shows to everyone, and more after you
+[log in](account.md).
+
+## Open a repository
+```
+dspace-tui demo.dspace.org
+```
+The address can be the one of the web interface or of the REST API, and `https://` is optional. Without an address, the app
+asks for one and lists the repositories that you used before. Press `c` to go to another one.
+
+## Home
+![The home page](home.png)
+
+The first screen shows how much there is in the repository, how many items it has from each period, and the most recent
+submissions. The authors, subjects and dates at the side are links: press `enter` on one to search for its items.
+
+## Search
+![The search](search.png)
+
+Press `/` from anywhere, type some words and press `enter`.
+
+- **Narrow by** has the filters that this repository has, with how many items each one leaves. Press `enter` to use one, and
+  again on it, at the top, to take it off. **more…** brings more values.
+- `s` changes the order, and `x` takes off every filter.
+- `n` and `p` go to the next and previous pages.
+
+The words follow the search of DSpace, so `"coffee yields"` finds the exact words, and `coffee AND bees` needs both.
+
+## Communities and collections
+![The communities](communities.png)
+
+Press `3` for the whole tree. `space` opens and closes a community, and the right side shows what it is about and its recent
+submissions. Press `f` to search only inside the one with the cursor.
+
+## Items and files
+Press `enter` on an item to open it.
+
+- `m` shows all its metadata, and not only what people usually read.
+- `d` downloads the file with the cursor to your downloads folder. It never replaces a file that is there, and it goes on if
+  you leave the item.
+- `o` opens the page of the item in the browser, and `y` copies its address.

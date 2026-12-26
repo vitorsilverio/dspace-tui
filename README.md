@@ -16,6 +16,8 @@ dspace-tui demo.dspace.org
 To log in through another site, such as ORCID or the one of your university, install it with
 `pipx install "dspace-tui[browser]"`. It uses the Chrome that is on your computer.
 
+The [documentation](https://vitorsilverio.github.io/dspace-tui/) explains every screen.
+
 It needs Python 3.11 or later. The address can be the one of the web interface or of the REST API. Without an address, the
 app asks for one and shows the servers that you used before.
 
@@ -90,6 +92,12 @@ poetry run pytest -m server  # on a local DSpace, see below
 poetry run ruff check .
 poetry run ruff format .
 poetry run python scripts/check_licenses.py
+```
+
+The documentation site is made from the files in `docs`:
+```
+poetry install --with docs
+poetry run zensical serve
 ```
 
 The `server` tests need Docker. This starts an empty DSpace at http://localhost:8080/server, which takes a minute or two to

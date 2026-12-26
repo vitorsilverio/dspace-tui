@@ -1,0 +1,45 @@
+# Keys
+
+The footer shows the main keys of each screen. The mouse works too.
+
+## Everywhere
+| Key | What it does |
+| --- | --- |
+| `1` `2` `3` | Home, search and communities |
+| `4` | My DSpace, after a login |
+| `/` | Type a search |
+| `l` | Log in, or see your account and log out |
+| `c` | Change the repository |
+| `r` | Ask the server again |
+| `tab` `shift+tab` | Go to the next or previous box |
+| `up` `down` or `k` `j` | Move in a list |
+| `enter` | Open or choose what is under the cursor |
+| `escape` | Go back |
+| `ctrl+p` | Themes and everything else |
+| `q` | Quit |
+
+## Lists of items
+| Key | What it does |
+| --- | --- |
+| `n` `p` or `right` `left` | Next and previous page |
+| `s` | Change the order, in the search |
+| `x` | Take off every filter, in the search |
+| `space` | Open or close a community, in the tree |
+| `f` | Search inside a community or collection, in the tree |
+
+## An item
+| Key | What it does |
+| --- | --- |
+| `d` | Download the file |
+| `m` | All the metadata, or only the main ones |
+| `o` | Open its page in the browser |
+| `y` | Copy its address |
+
+## Submissions
+| Key | What it does |
+| --- | --- |
+| `a` | Start a submission |
+| `u` | Add a file |
+| `del` | Delete a submission that was not sent, or remove a file |
+| `ctrl+s` | Save what you write, or send the submission |
+| `pageup` `pagedown` | Read a long text, such as the license |
