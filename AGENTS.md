@@ -77,7 +77,8 @@ poetry run python scripts/check_licenses.py
 - Work on a branch, and open a pull request to `main` with the milestone of its version. Don't stack pull requests. The
   maintainer reviews and merges them.
 - Show pictures of the screens that changed, and update the ones in `docs`. The `add-screen` skill says how to make them.
-- Update the README when what the app does changes.
+- Update the README and the pages in `docs` when what the app does changes. `poetry run zensical build --strict` finds wrong
+  links. The site has the pages of `main`, so describe only what the next version has.
 - A new dependency needs a license compatible with MIT, and a good reason.
 - The pull request with the main part of a version also sets its number in `pyproject.toml`. Don't create a release or publish
   to PyPI: the maintainer decides when.

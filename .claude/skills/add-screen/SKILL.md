@@ -49,5 +49,8 @@ async with terminal("localhost:8080/server", size=(160, 45)) as here:
 Open the picture and check it: text that is cut, boxes that don't line up, colors that are hard to read. Then do it again
 with a light theme (`here.app.theme = "textual-light"`).
 
-## 7. Open the pull request
+## 7. Explain it
+Add it to the page of `docs` where a person would look for it, and its keys to `docs/keys.md`.
+
+## 8. Open the pull request
 Say what a person can do now, show the pictures, and list what the web interface has that was left out and why.

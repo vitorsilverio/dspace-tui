@@ -20,6 +20,7 @@ dependencies = [
 browser = ["dspace-client[browser] >=0.6.0,<0.7.0"]
 
 [project.urls]
+Documentation = "https://vitorsilverio.github.io/dspace-tui/"
 Repository = "https://github.com/vitorsilverio/dspace-tui"
 
 [project.scripts]
@@ -32,6 +33,12 @@ packages = [{ include = "dspace_tui", from = "src" }]
 pytest = "^9.0"
 pytest-asyncio = "^1.5"
 ruff = "==0.17.8"
+
+[tool.poetry.group.docs]
+optional = true
+
+[tool.poetry.group.docs.dependencies]
+zensical = "^0.1.8"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
