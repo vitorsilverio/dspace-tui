@@ -7,8 +7,38 @@ its REST API, with nothing to install on the server.
 It is made with [Textual](https://textual.textualize.io) and
 [dspace-client](https://github.com/vitorsilverio/dspace-client).
 
-**This is the beginning of the project:** for now it only connects to a server and says which one it is. The table below
-shows what comes next.
+![The home page, with the recent submissions](https://raw.githubusercontent.com/vitorsilverio/dspace-tui/main/docs/home.png)
+
+```
+pipx install dspace-tui
+dspace-tui demo.dspace.org
+```
+It needs Python 3.11 or later. The address can be the one of the web interface or of the REST API. Without an address, the
+app asks for one and shows the servers that you used before.
+
+## What you can do
+- **Home:** the recent submissions, how much there is in the repository, and its main authors, subjects and dates. Press
+  enter on an author or subject to see their items.
+- **Search:** any words, narrowed by the filters that the repository has, and sorted as you like.
+- **Communities:** the whole tree, with the recent submissions of each community and collection. Press `f` to search inside
+  one.
+- **Items:** what they are about, all their metadata, and their files, to download.
+
+![The search, with its filters and a preview](https://raw.githubusercontent.com/vitorsilverio/dspace-tui/main/docs/search.png)
+
+| Key | What it does |
+| --- | --- |
+| `1` `2` `3` | Home, search and communities |
+| `/` | Type a search |
+| `enter` | Open what is under the cursor |
+| `n` `p` | Next and previous page |
+| `tab` | Go to the next box |
+| `escape` | Go back |
+| `c` | Change the server |
+| `ctrl+p` | Themes and everything else |
+| `q` | Quit |
+
+The footer shows the other keys of each screen, and the mouse works too.
 
 ## Versions
 | Version | What it brings |
@@ -24,23 +54,18 @@ shows what comes next.
 
 The [milestones](https://github.com/vitorsilverio/dspace-tui/milestones) show what is done.
 
-## Running it
-It needs Python 3.11 or later and [Poetry](https://python-poetry.org).
+## What it keeps
+The addresses of the servers that you used and the theme, in a small file in your settings folder. The app never writes a
+password or a login token to the disk.
+
+## Development
+[AGENTS.md](https://github.com/vitorsilverio/dspace-tui/blob/main/AGENTS.md) has the rules of the project, for people and
+for coding agents. It needs [Poetry](https://python-poetry.org).
 ```
 git clone https://github.com/vitorsilverio/dspace-tui
 cd dspace-tui
 poetry install
-poetry run dspace-tui https://demo.dspace.org/server
-```
-The address is the one of the REST API, which usually ends with `/server`.
-
-## Passwords
-The app never writes a password or a login token to the disk.
-
-## Development
-[AGENTS.md](https://github.com/vitorsilverio/dspace-tui/blob/main/AGENTS.md) has the rules of the project, for people and
-for coding agents.
-```
+poetry run dspace-tui
 poetry run pytest            # offline, against a small simulated server
 poetry run pytest -m demo    # read-only, on demo.dspace.org
 poetry run pytest -m server  # on a local DSpace, see below

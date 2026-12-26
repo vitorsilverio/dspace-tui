@@ -11,7 +11,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         prog="dspace-tui", description="Explore and manage any DSpace repository from the terminal."
     )
-    parser.add_argument("server", help="address of the REST API, such as https://demo.dspace.org/server")
+    parser.add_argument("server", nargs="?", help="address of a DSpace site, such as demo.dspace.org")
     parser.add_argument("--version", action="version", version=f"dspace-tui {version('dspace-tui')}")
     arguments = parser.parse_args(argv)
     DSpaceTui(arguments.server).run()

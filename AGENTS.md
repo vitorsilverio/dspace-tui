@@ -17,7 +17,7 @@ quick to use as bpytop. Follow these rules whether you are a person or a coding 
   dspace-angular uses. A server can still refuse, so say why when it does.
 - **The keyboard does everything,** and the footer shows the keys of the screen. The mouse works too. The same key does the
   same thing on every screen.
-- **Never block.** Every call to the server goes through `in_background`, in a worker. Show that something is loading, and
+- **Never block.** Every call to the server goes through `ask` or `fill`, in a worker. Show that something is loading, and
   let the person leave before it ends.
 - **Every error is a sentence for a person,** which says what happened and what to do. Nothing the server answers may close
   the app.
@@ -48,11 +48,17 @@ quick to use as bpytop. Follow these rules whether you are a person or a coding 
 
 ## Code
 - `src/dspace_tui/cli.py`: the command and its arguments.
-- `src/dspace_tui/app.py`: the app.
+- `src/dspace_tui/app.py`: the server that is open, and going from a screen to another. Each tab is a Textual mode, with its
+  own stack of screens.
 - `src/dspace_tui/connection.py`: connecting to a server, and calls that don't block. It turns what can go wrong into
   sentences.
-- `src/dspace_tui/text.py`: text that comes from a server.
-- Each screen has its own module.
+- `src/dspace_tui/objects.py`: what to show of the objects of a server, and `clean`.
+- `src/dspace_tui/settings.py`: what is kept on the disk.
+- `src/dspace_tui/widgets.py`: what the screens share. `ServerScreen` is the base of the screens that show a server, and its
+  `fill` asks the server for the content of a widget, with the loading sign and the error.
+- `src/dspace_tui/servers.py`, `home.py`, `search.py`, `communities.py` and `item.py`: one for each screen. `details.py` is
+  the text about an item that some of them show.
+- `src/dspace_tui/styles.tcss`: the looks.
 
 ## Before a pull request
 ```
@@ -63,7 +69,7 @@ poetry run python scripts/check_licenses.py
 ```
 - Work on a branch, and open a pull request to `main` with the milestone of its version. Don't stack pull requests. The
   maintainer reviews and merges them.
-- Show pictures of the screens that changed. The `add-screen` skill says how to make them.
+- Show pictures of the screens that changed, and update the ones in `docs`. The `add-screen` skill says how to make them.
 - Update the README when what the app does changes.
 - A new dependency needs a license compatible with MIT, and a good reason.
 - The pull request with the main part of a version also sets its number in `pyproject.toml`. Don't create a release or publish

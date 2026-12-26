@@ -58,20 +58,23 @@ files = [
 
 [[package]]
 name = "dspace-client"
-version = "0.4.0"
+version = "0.6.0"
 description = "DSpace Rest Client for Python"
 optional = false
 python-versions = "<4.0,>=3.11"
 groups = ["main"]
 files = [
-    {file = "dspace_client-0.4.0-py3-none-any.whl", hash = "sha256:25fcd8caabbc755adbda48037bb9cc370a1e97a0e8f48cd4d488af441ce7572c"},
-    {file = "dspace_client-0.4.0.tar.gz", hash = "sha256:5e4aa4c6449935865edb2601fa16e3d1a08ee95b4d7a629a42a067c6d823e4fa"},
+    {file = "dspace_client-0.6.0-py3-none-any.whl", hash = "sha256:ee0fd460ae7a4cfd7ae808c7331a215af18186f93d5ad0450d5eb938e209665a"},
+    {file = "dspace_client-0.6.0.tar.gz", hash = "sha256:de65020a33b73d5c0e8cd09dad278529ca080448dbd4e0cc6336820f1f6c8030"},
 ]
 
 [package.dependencies]
 httpx = ">=0.24.1,<1.0"
 pydantic = ">=2.0.2,<3.0.0"
 pyjwt = ">=2.6.0,<3.0.0"
+
+[package.extras]
+browser = ["playwright (>=1.50,<2.0)"]
 
 [[package]]
 name = "h11"
@@ -619,4 +622,4 @@ typing-extensions = ">=4.15.0"
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11,<4.0"
-content-hash = "512f6e8c04691f54718e4e0103ef995a792fabc5f2e2f9d58bcb1c43245a3507"
+content-hash = "f0f3740a3a7d17fa0fe63b8ef955bad7e66415b588baaf86daec62e1455721c8"
