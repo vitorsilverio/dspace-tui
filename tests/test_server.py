@@ -901,3 +901,80 @@ async def test_gives_a_doi(terminal, admin, studies):
         await here.settle()
         await choose(here, "Give it a DOI")
         assert "10.5072/dspace/" in here.text
+
+
+@pytest.fixture
+def ice(admin):
+    """Two people of an institute, and what they wrote."""
+    community = admin.create_community({"dc.title": "Ice"})
+
+    def collection(kind: str):
+        return admin.create_collection({"dc.title": kind, "dspace.entity.type": kind}, community)
+
+    def add(place, title: str, **metadata):
+        kind = place.name
+        return admin.create_item(
+            {"dc.title": title, "dspace.entity.type": kind} | {k.replace("_", "."): v for k, v in metadata.items()},
+            place,
+        )
+
+    people, units, publications = (collection(kind) for kind in ("Person", "OrgUnit", "Publication"))
+    maja = add(people, "Lind, Maja", person_familyName="Lind", person_givenName="Maja", person_jobTitle="Glaciologist")
+    rafa = add(people, "Costa, Rafael", person_familyName="Costa", person_givenName="Rafael")
+    unit = add(units, "Institute of Ice", organization_legalName="Institute of Ice")
+    editor = Metadata(value="Institute of Ice", authority=unit.uuid, confidence=600)
+    works = [
+        add(publications, f"Ice year {year}", dc_date_issued=str(year), dc_contributor_editor=[editor])
+        for year in range(2015, 2022)
+    ]
+    kinds = {kind.id: kind.label for kind in admin.get_entity_types(size=100).objects}
+
+    def relation(name: str, *between: str):
+        for one in admin.get_relationship_types(size=100).objects:
+            sides = [kinds[int(one.links[side].href.rsplit("/", 1)[-1])] for side in ("leftType", "rightType")]
+            if one.leftwardType == name and sides == list(between):
+                return one
+        raise AssertionError(name)
+
+    wrote = relation("isAuthorOfPublication", "Publication", "Person")
+    admin.create_relationship(wrote, works[0], rafa)
+    for work in works:
+        admin.create_relationship(wrote, work, maja)
+    admin.create_relationship(relation("isOrgUnitOfPerson", "Person", "OrgUnit"), maja, unit)
+    yield {"maja": maja, "rafa": rafa, "unit": unit, "works": works}
+    admin.delete_community(community)
+
+
+async def test_goes_from_one_item_to_the_ones_related_to_it(terminal, admin, ice):
+    async with terminal(SERVER) as here:
+        here.app.open_item(admin.get_item(ice["maja"]))
+        await here.settle()
+        await again_until(here, "Publications as author  7")
+        assert "Person" in here.text and "Glaciologist" in here.text
+        assert "Organizations  1" in here.text
+        await here.point("#related", "All 7")
+        await here.press("enter")
+        assert "1-7 of 7" in here.text and "Ice year 2015" in here.text
+        await here.point("#results", "Ice year 2015")
+        await here.press("enter")
+        # In the order of the publication, and with what only the metadata says
+        lines = here.text.splitlines()
+        first = next(place for place, line in enumerate(lines) if "Authors  2" in line)
+        assert "Costa, Rafael" in lines[first + 1] and "Lind, Maja" in lines[first + 2]
+        assert "Linked in the metadata  1" in here.text
+        await here.click_on("Costa, Rafael")
+        assert here.app.screen.item.uuid == ice["rafa"].uuid
+        assert "Publications as author  1" in here.text
+
+
+async def test_searches_in_one_kind_of_item(terminal, ice):
+    async with terminal(SERVER) as here:
+        await here.press("slash")
+        await here.type("ice")
+        await here.press("enter")
+        await again_until(here, "Kind of item")
+        await here.point("#filters", "Organization")
+        await here.press("enter")
+        assert "1-1 of 1" in here.text and "Institute of Ice" in here.text
+        await here.press("s")
+        assert "Founding date" in here.text

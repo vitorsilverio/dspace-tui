@@ -31,6 +31,9 @@ from dspace_tui.details import Details
 from dspace_tui.dialogs import Choice
 from dspace_tui.dialogs import Finder
 from dspace_tui.dialogs import Question
+from dspace_tui.entities import Group
+from dspace_tui.entities import RelatedList
+from dspace_tui.entities import find_related
 from dspace_tui.files import FilesScreen
 from dspace_tui.images import Picture
 from dspace_tui.manage import allowed
@@ -41,6 +44,7 @@ from dspace_tui.policies import PermissionsScreen
 from dspace_tui.quality import ASKS
 from dspace_tui.quality import EventsScreen
 from dspace_tui.quality import ask_for
+from dspace_tui.search import RelatedScreen
 from dspace_tui.session import Session
 from dspace_tui.statistics import StatisticsScreen
 from dspace_tui.widgets import QUIET
@@ -115,13 +119,17 @@ class ItemScreen(ServerScreen):
         self.everything = False
         self.may: frozenset[str] = frozenset()
         self.dois: list[Identifier] = []
+        # The items that its metadata leads to
+        self.linked: frozenset[str] = frozenset()
         # Whether the lists that have it are old now
         self.changed = False
 
     def compose(self) -> ComposeResult:
         yield TopBar(self.tab)
         with Horizontal():
-            yield Details(id="item", classes="box")
+            with Vertical(id="main"):
+                yield Details(id="item", classes="box")
+                yield RelatedList(id="related", classes="box")
             with Vertical(classes="side"):
                 yield Picture(id="thumbnail")
                 yield FileList(id="files", classes="box")
@@ -130,10 +138,12 @@ class ItemScreen(ServerScreen):
 
     def on_mount(self) -> None:
         self.query_one("#files").border_title = "Files"
+        self.query_one("#related").border_title = "Related items"
         self.query_one("#place").border_title = "About"
         self.show_item()
         self.start(self.load_files(), "files")
         self.start(self.load_place(), "place")
+        self.start(self.load_related(), "related")
         self.start(self.load_thumbnail(), "thumbnail")
         self.start(self.load_permissions(), "permissions")
         self.set_interval(0.2, self.show_progress)
@@ -147,7 +157,7 @@ class ItemScreen(ServerScreen):
     def show_item(self) -> None:
         details = self.query_one("#item", Details)
         details.border_title = "All metadata" if self.everything else "Item"
-        details.show(self.item, self.everything)
+        details.show(self.item, self.everything, self.linked)
 
     def action_reload(self) -> None:
         self.start(self.load_item(), "item")
@@ -197,12 +207,40 @@ class ItemScreen(ServerScreen):
             self.item = item
             self.show_item()
             self.start(self.load_place(), "place")
+            self.start(self.load_related(), "related")
+
+    async def load_related(self) -> None:
+        widget = self.query_one("#related", RelatedList)
+        try:
+            groups = await self.app.ask(find_related, self.client, self.item)
+        except ServerProblem as problem:
+            # Most items have nothing related, so this is only worth saying about the others
+            if widget.display or objects.kind(self.item):
+                widget.display = True
+                widget.show_problem(str(problem))
+            return
+        widget.display = bool(groups)
+        widget.show_groups(groups, self.app.open_item, self.open_all)
+        self.linked = frozenset().union(*(group.linked for group in groups))
+        if self.linked:
+            self.show_item()
+        self.go_to_related()
+
+    def go_to_related(self) -> None:
+        """A person or a project has no files, and what is related to it matters more."""
+        files, related = self.query_one("#files", FileList), self.query_one("#related", RelatedList)
+        if related.display and files.has_focus and files.sentence and not files.files:
+            related.focus()
+
+    def open_all(self, group: Group) -> None:
+        self.app.push_screen(RelatedScreen(group, objects.title(self.item), self.tab))
 
     async def load_files(self) -> None:
         widget = self.query_one("#files", FileList)
         files = await self.fill(widget, self.find_files)
         if files is not None:
             widget.show(files)
+            self.go_to_related()
 
     async def find_files(self) -> list[DSpaceBitstream]:
         client = self.client
@@ -255,6 +293,10 @@ class ItemScreen(ServerScreen):
             self.notify(address, title="Copied", markup=False)
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        if event.option_list.id == "related":
+            if (row := self.query_one("#related", RelatedList).current) and row.open:
+                row.open()
+            return
         self.app.download(self.query_one("#files", FileList).files[event.option_index])
 
     # Changing it

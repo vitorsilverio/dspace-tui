@@ -25,6 +25,7 @@ from dspace_tui.dialogs import Choice
 from dspace_tui.dialogs import Finder
 from dspace_tui.dialogs import Question
 from dspace_tui.dialogs import Writing
+from dspace_tui.entities import RelatedList
 from dspace_tui.item import FileList
 from dspace_tui.item import ItemScreen
 from dspace_tui.people import find_people
@@ -65,7 +66,9 @@ class ReviewScreen(ItemScreen):
     def compose(self) -> ComposeResult:
         yield TopBar(self.tab)
         with Horizontal():
-            yield Details(id="item", classes="box")
+            with Vertical(id="main"):
+                yield Details(id="item", classes="box")
+                yield RelatedList(id="related", classes="box")
             with Vertical(classes="side"):
                 if self.review_task:
                     yield ActionList(id="actions", classes="box")
@@ -130,7 +133,7 @@ class ReviewScreen(ItemScreen):
         return Content.assemble((name, "bold"), (f"\n{about}", "$foreground 60%"))
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
-        if event.option_list.id == "files":
+        if event.option_list.id != "actions":
             return
         # The screen of an item would take it for a file
         event.prevent_default()

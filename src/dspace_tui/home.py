@@ -24,7 +24,9 @@ from textual.widgets import Static
 from dspace_tui import objects
 from dspace_tui.connection import ServerProblem
 from dspace_tui.connection import together
+from dspace_tui.entities import some_of
 from dspace_tui.manage import allowed
+from dspace_tui.search import KIND
 from dspace_tui.statistics import FEATURE
 from dspace_tui.statistics import StatisticsScreen
 from dspace_tui.system import left
@@ -80,6 +82,8 @@ class Repository(Static):
         super().__init__(markup=False, **kwargs)
         self.counts: dict[str, int | None] = {}
         self.before: dict[str, int | None] = {}
+        # How many items there are of each kind, in the repositories that tell them apart
+        self.kinds: list[tuple[str, int]] = []
 
     def draw(self) -> None:
         info = self.app.client.api_info
@@ -93,6 +97,9 @@ class Repository(Static):
             old = self.before.get(name) or 0
             shown = "?" if count is None else f"{round(old + (count - old) * self.counted):,}"
             parts += [(shown, "bold $primary"), f" {name}   "]
+        if self.kinds:
+            kinds = " · ".join(some_of(name, count) for name, count in self.kinds)
+            parts += ["\n", (kinds, "$foreground 60%")]
         self.update(Content.assemble(*parts))
 
     def show(self, counts: dict[str, int | None]) -> None:
@@ -243,6 +250,9 @@ class HomeScreen(ServerScreen):
             dates.show([(label.replace(" - ", "-"), count) for _, label, count in found])
             if not found:
                 dates.say("The search of this repository has no dates to show.")
+        repository = self.query_one("#repository", Repository)
+        repository.kinds = [(value.label, value.count) for value in by_name[KIND].values] if KIND in by_name else []
+        repository.draw()
         # Not every repository has these. The recent submissions take their place
         self.query_one("#most").display = any(name in by_name for name in lists)
 

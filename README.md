@@ -91,6 +91,7 @@ The footer shows the other keys of each screen, and the mouse works too.
 | 0.5.0 | Users, groups, roles, metadata fields and file formats |
 | 0.6.0 | System administration: processes, import and export, curation, reports, statistics, audit, health and alerts |
 | 0.7.0 | Integrations: quality assurance, suggestions, COAR Notify, ORCID and OAI |
+| 0.8.0 | People, projects and other kinds of items: what is related to each one, and searches in one kind |
 | 1.0.0 | Everything that an administrator does in the web interface that makes sense in a terminal |
 
 The [milestones](https://github.com/vitorsilverio/dspace-tui/milestones) show what is done.
