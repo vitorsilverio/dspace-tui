@@ -27,8 +27,8 @@ Start the DSpace in `tests/docker` as the README says, and call those methods. L
 long it takes, and at what a user without permission gets.
 
 ## 4. Write it
-- A new screen gets a new module.
-- Ask the server with `in_background`, in a worker, so that nothing blocks.
+- A new screen gets a new module, and starts from `ServerScreen`.
+- Ask the server with `fill`, or with `ask` when no widget waits for the answer, in a worker started with `start`.
 - Think of the four states: loading, empty, error and full.
 - Put its keys in `BINDINGS`, and check that they mean the same as on the other screens.
 
@@ -42,12 +42,12 @@ long it takes, and at what a user without permission gets.
 ## 6. Look at it
 Run the app inside a test at 80x24 and at 160x45, and save a picture at the state that you want to see:
 ```python
-async with app.run_test(size=(160, 45)) as pilot:
-    await app.workers.wait_for_complete()
-    app.save_screenshot("screen.svg", path="/tmp")
+async with terminal("localhost:8080/server", size=(160, 45)) as here:
+    await here.press("2")
+    here.app.save_screenshot("screen.svg", path="/tmp")
 ```
 Open the picture and check it: text that is cut, boxes that don't line up, colors that are hard to read. Then do it again
-with a light theme (`app.theme = "textual-light"`).
+with a light theme (`here.app.theme = "textual-light"`).
 
 ## 7. Open the pull request
 Say what a person can do now, show the pictures, and list what the web interface has that was left out and why.

@@ -1,37 +1,158 @@
-"""A small DSpace server in memory, so that the tests run offline with the real dspace-client."""
+"""A small DSpace server in memory, so that the tests run offline with the real dspace-client.
+
+Its answers have the shape of the ones of a real DSpace 10.
+"""
 
 import json
+import re
 import threading
+from collections import Counter
+from collections.abc import Callable
 from collections.abc import Iterator
 from dataclasses import dataclass
 from dataclasses import field
 from http.server import BaseHTTPRequestHandler
 from http.server import ThreadingHTTPServer
 from typing import Any
+from urllib.parse import parse_qs
+from urllib.parse import quote
+from urllib.parse import urlsplit
 
 import pytest
+
+from dspace_tui.app import DSpaceTui
+
+
+def dso(kind: str, uuid: str, handle: int, metadata: dict[str, list[str]], **properties) -> dict:
+    return {
+        "id": uuid,
+        "uuid": uuid,
+        "name": metadata["dc.title"][0],
+        "handle": f"123456789/{handle}",
+        "metadata": {
+            name: [
+                {"value": value, "language": None, "authority": None, "confidence": -1, "place": place}
+                for place, value in enumerate(values)
+            ]
+            for name, values in metadata.items()
+        },
+        "type": kind,
+        "_links": {"self": {"href": f"http://localhost/server/api/core/{kind}s/{uuid}"}},
+        **properties,
+    }
+
+
+def an_item(number: int, **metadata: list[str]) -> dict:
+    fields = {
+        "dc.title": [f"Item number {number:02}"],
+        "dc.contributor.author": ["Doe, Jane"] if number % 2 else ["Roe, Richard", "Doe, Jane"],
+        "dc.date.issued": [f"{2000 + number}-01"],
+        "dc.date.accessioned": [f"2026-01-{number:02}T10:00:00Z"],
+        "dc.type": ["Thesis"],
+        "dc.description.abstract": [f"What item {number} is about."],
+        "dc.identifier.uri": [f"https://repository.example.org/handle/123456789/{number}"],
+    }
+    fields |= {name.replace("_", "."): values for name, values in metadata.items()}
+    return dso(
+        "item", f"item-{number}", number, fields, inArchive=True, discoverable=True, withdrawn=False, entityType=None
+    )
 
 
 @dataclass
 class FakeDSpace:
     url: str = ""
-    # What each path answers: a status and a body, which is JSON unless it is bytes
+    # What a path answers: a status and a body, which is JSON unless it is bytes. A function gets the query
     replies: dict[str, tuple[int, Any]] = field(default_factory=dict)
     requests: list[str] = field(default_factory=list)
+    items: list[dict] = field(default_factory=lambda: [an_item(number) for number in range(1, 26)])
+    # The items of each collection
+    inside: dict[str, list[str]] = field(default_factory=lambda: {"collection-1": ["item-1", "item-2"]})
+    # Lets a test see the app while the server is still thinking
+    ready: threading.Event = field(default_factory=threading.Event)
+
+    def search(self, query: dict[str, list[str]]) -> dict:
+        found = list(self.items)
+        if words := query.get("query"):
+            found = [item for item in found if words[0].lower() in item["name"].lower()]
+        if scope := query.get("scope"):
+            found = [item for item in found if item["uuid"] in self.inside.get(scope[0], [])]
+        for value in query.get("f.author", []):
+            found = [item for item in found if value.removesuffix(",equals") in self.authors(item)]
+        name, order = query.get("sort", ["dc.title,asc"])[0].split(",")
+        if name != "score":
+            found.sort(key=lambda item: item["metadata"][name][0]["value"], reverse=order.lower() == "desc")
+        size, page = int(query.get("size", ["20"])[0]), int(query.get("page", ["0"])[0])
+        hits = [{"hitHighlights": None, "_embedded": {"indexableObject": item}} for item in found]
+        results = {
+            "_embedded": {"objects": hits[page * size : (page + 1) * size]},
+            "page": paged(len(hits), page, size),
+            "_links": {},
+        }
+        return {"_embedded": {"searchResult": results, "facets": self.facets(found)}, "_links": {}}
+
+    @staticmethod
+    def authors(item: dict) -> list[str]:
+        return [value["value"] for value in item["metadata"].get("dc.contributor.author", [])]
+
+    def facets(self, items: list[dict]) -> list[dict]:
+        authors = Counter(author for item in items for author in self.authors(item))
+        decades = Counter(f"{item['metadata']['dc.date.issued'][0]['value'][:3]}0" for item in items)
+        return [
+            self.facet("author", {name: (count, f"{name},equals") for name, count in authors.most_common()}, more=True),
+            self.facet(
+                "dateIssued",
+                {
+                    f"{start} - {int(start) + 9}": (count, f"[{start} TO {int(start) + 9}],equals")
+                    for start, count in decades.items()
+                },
+            ),
+            self.facet("subject", {}),
+        ]
+
+    @staticmethod
+    def facet(name: str, values: dict[str, tuple[int, str]], more: bool = False) -> dict:
+        return {
+            "name": name,
+            "facetType": "text",
+            "_links": {"next": {"href": "http://localhost/next"}} if more else {},
+            "_embedded": {
+                "values": [
+                    {
+                        "label": label,
+                        "count": count,
+                        "_links": {"search": {"href": f"http://localhost/search?f.{name}={quote(wanted)}"}},
+                    }
+                    for label, (count, wanted) in values.items()
+                ]
+            },
+        }
+
+
+def paged(total: int, number: int = 0, size: int = 20) -> dict:
+    return {"number": number, "size": size, "totalPages": -(-total // size), "totalElements": total}
+
+
+def a_list(name: str, objects: list[dict]) -> dict:
+    return {"_embedded": {name: objects}, "_links": {}, "page": paged(len(objects))}
 
 
 @pytest.fixture
 def server() -> Iterator[FakeDSpace]:
     fake = FakeDSpace()
+    fake.ready.set()
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
 
         def do_GET(self):
-            path = self.path.split("?")[0]
+            path, _, query = self.path.partition("?")
             fake.requests.append(self.path)
+            if path != "/server/api":
+                fake.ready.wait(5)
             status, body = fake.replies.get(path, (404, b"Not found"))
+            if isinstance(body, Callable):
+                body = body(parse_qs(query))
             data = body if isinstance(body, bytes) else json.dumps(body).encode()
             self.send_response(status)
             self.send_header("DSPACE-XSRF-TOKEN", "csrf")
@@ -41,18 +162,122 @@ def server() -> Iterator[FakeDSpace]:
 
     http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     fake.url = f"http://127.0.0.1:{http.server_port}/server"
-    fake.replies["/server/api"] = (
-        200,
-        {
-            "dspaceUI": "http://localhost:4000",
-            "dspaceName": "Test repository",
-            "dspaceServer": fake.url,
-            "dspaceVersion": "DSpace 10.2",
-            "type": "root",
-            "_links": {"self": {"href": f"{fake.url}/api"}},
-        },
-    )
-    threading.Thread(target=http.serve_forever, daemon=True).start()
+    community = dso("community", "community-1", 101, {"dc.title": ["Theses"]}, archivedItemsCount=2)
+    empty = dso("community", "community-2", 102, {"dc.title": ["Archive"]}, archivedItemsCount=-1)
+    collection = dso("collection", "collection-1", 103, {"dc.title": ["[red]Physics"]}, archivedItemsCount=2)
+    core, discover = "/server/api/core", "/server/api/discover"
+    fake.replies = {
+        "/server/api": (
+            200,
+            {
+                "dspaceUI": "https://repository.example.org",
+                "dspaceName": "Test repository",
+                "dspaceServer": fake.url,
+                "dspaceVersion": "DSpace 10.2",
+                "type": "root",
+                "_links": {"self": {"href": f"{fake.url}/api"}},
+            },
+        ),
+        f"{discover}/search/objects": (200, fake.search),
+        f"{discover}/search/facets": (200, lambda query: {"_embedded": {"facets": fake.facets(fake.items)}}),
+        f"{discover}/facets/author": (
+            200,
+            lambda query: fake.facet("author", {f"Author {n}": (1, f"Author {n},equals") for n in range(30)}),
+        ),
+        f"{discover}/search": (
+            200,
+            {
+                "filters": [],
+                "sortOptions": [{"name": "score", "sortOrder": "desc"}, {"name": "dc.title", "sortOrder": "asc"}],
+            },
+        ),
+        f"{core}/communities": (200, a_list("communities", [community, empty])),
+        f"{core}/communities/search/top": (200, a_list("communities", [community, empty])),
+        f"{core}/communities/community-1/subcommunities": (200, a_list("subcommunities", [])),
+        f"{core}/communities/community-1/collections": (200, a_list("collections", [collection])),
+        f"{core}/communities/community-2/subcommunities": (200, a_list("subcommunities", [])),
+        f"{core}/communities/community-2/collections": (200, a_list("collections", [])),
+        f"{core}/collections": (200, a_list("collections", [collection])),
+        f"{core}/items/item-25": (200, an_item(25)),
+        f"{core}/items/item-25/owningCollection": (200, collection),
+        f"{core}/items/item-25/accessStatus": (200, {"status": "open.access", "embargoDate": None}),
+        f"{core}/items/item-25/bundles": (
+            200,
+            a_list("bundles", [dso("bundle", name, 0, {"dc.title": [name]}) for name in ("ORIGINAL", "LICENSE")]),
+        ),
+        f"{core}/bundles/ORIGINAL/bitstreams": (
+            200,
+            a_list("bitstreams", [dso("bitstream", "file-1", 0, {"dc.title": ["thesis.pdf"]}, sizeBytes=1500)]),
+        ),
+        f"{core}/bitstreams/file-1/content": (200, b"x" * 1500),
+    }
+    threading.Thread(target=http.serve_forever, args=(0.01,), daemon=True).start()
     yield fake
+    fake.ready.set()
     http.shutdown()
     http.server_close()
+
+
+@pytest.fixture(autouse=True)
+def folder(tmp_path, monkeypatch):
+    """Keeps the settings and the downloads of the tests away from the ones of the person."""
+    monkeypatch.setattr("dspace_tui.settings.user_config_path", lambda *args, **kwargs: tmp_path / "config")
+    monkeypatch.setattr("dspace_tui.app.user_downloads_path", lambda: tmp_path)
+    return tmp_path
+
+
+class Terminal:
+    """The app as a person sees it: keys go in and text comes out."""
+
+    def __init__(self, app: DSpaceTui, pilot):
+        self.app = app
+        self.pilot = pilot
+
+    async def settle(self) -> None:
+        """Wait until nothing is loading."""
+        for _ in range(500):
+            await self.pilot.pause(0.01)
+            if not any(worker.is_running for worker in self.app.workers):
+                break
+        else:
+            raise AssertionError(f"Still working: {[worker.name for worker in self.app.workers]}")
+        await self.pilot.pause()
+
+    async def press(self, *keys: str) -> None:
+        for key in keys:
+            await self.pilot.press(key)
+            await self.settle()
+
+    async def type(self, text: str) -> None:
+        await self.pilot.press(*("space" if key == " " else key for key in text))
+
+    @property
+    def text(self) -> str:
+        """Everything on the screen, with the lines of the boxes taken out."""
+        lines = ["".join(segment.text for segment in strip) for strip in self.app.screen._compositor.render_strips()]
+        return re.sub(r"[│╭╮╰╯─]", " ", "\n".join(lines))
+
+    @property
+    def notices(self) -> list[str]:
+        return [notice.message for notice in self.app._notifications]
+
+
+@pytest.fixture
+def terminal():
+    """Opens the app at an address, in a window of a size."""
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def opened(address: str | None, size: tuple[int, int] = (150, 45)):
+        app = DSpaceTui(address)
+        async with app.run_test(size=size) as pilot:
+            here = Terminal(app, pilot)
+            await here.settle()
+            yield here
+
+    return opened
+
+
+def asked(fake: FakeDSpace, path: str) -> list[dict[str, list[str]]]:
+    """The queries of the requests to a path."""
+    return [parse_qs(urlsplit(request).query) for request in fake.requests if urlsplit(request).path.endswith(path)]
