@@ -20,5 +20,5 @@ jobs:
           python-version: "3.15"
       - run: pipx install poetry==2.5.3
       - run: poetry env use 3.15
-      - run: poetry install
+      - run: poetry install --extras images
       - run: poetry run pytest

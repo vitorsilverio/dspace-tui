@@ -100,6 +100,9 @@ class ReviewScreen(ItemScreen):
             Content.assemble(("To the collection\n", "$foreground 60%"), collection)
         )
 
+    async def load_thumbnail(self) -> None:
+        """The repository makes the thumbnail only later, and the decision needs the room."""
+
     # Deciding
 
     async def load_actions(self) -> None:

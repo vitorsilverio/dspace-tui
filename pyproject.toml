@@ -1,6 +1,6 @@
 [project]
 name = "dspace-tui"
-version = "0.3.0"
+version = "0.3.1"
 description = "Explore and manage any DSpace repository from the terminal"
 license = "MIT"
 authors = [{ name = "Vítor", email = "vitor.silverio.rodrigues@gmail.com" }]
@@ -18,6 +18,11 @@ dependencies = [
 [project.optional-dependencies]
 # For Shibboleth, OIDC, ORCID and SAML, which ask for the password on another site
 browser = ["dspace-client[browser] >=0.6.0,<0.7.0"]
+# For the thumbnails, which need Python 3.12
+images = [
+    "pillow >=11.0,<14.0",
+    "textual-image >=0.14,<0.15; python_version >= '3.12'",
+]
 
 [project.urls]
 Documentation = "https://vitorsilverio.github.io/dspace-tui/"

@@ -54,6 +54,12 @@ Input.box:focus { background-tint: $background 0%; }
 #preview { width: 2fr; }
 #item { width: 1fr; }
 #files { height: 1fr; }
+#thumbnail {
+    height: auto;
+    align-horizontal: center;
+    display: none;
+    & > * { width: auto; height: auto; max-height: 16; }
+}
 #place { height: auto; }
 
 /* Communities */
@@ -116,5 +122,6 @@ Choice OptionList { width: 50; max-width: 95%; height: auto; max-height: 90%; }
     .side { width: 28; }
 }
 .-short #overview { height: 8; }
+.-short #thumbnail > * { max-height: 8; }
 /* Otherwise the answers would push the start of the text out of the window */
 .-short #text { max-height: 40vh; }

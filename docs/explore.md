@@ -41,3 +41,14 @@ Press `enter` on an item to open it.
 - `d` downloads the file with the cursor to your downloads folder. It never replaces a file that is there, and it goes on if
   you leave the item.
 - `o` opens the page of the item in the browser, and `y` copies its address.
+
+### Thumbnails
+![An item with its thumbnail](thumbnail.png)
+
+Install the part that draws them, which needs Python 3.12 or later, together with the one for the [login in the browser](account.md#log-in) if you use it:
+```
+pipx install --force "dspace-tui[browser,images]"
+```
+The terminal decides how they look. kitty, WezTerm, iTerm2, Konsole, foot, Windows Terminal, the terminal of Visual Studio Code
+and xterm show the picture itself. The others, such as GNOME Terminal, show colored blocks. Inside tmux it depends on how tmux
+was set up.
