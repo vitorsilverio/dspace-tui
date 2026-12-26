@@ -682,7 +682,9 @@ async def choose_found(here, text: str) -> None:
 
 async def test_improves_the_items(terminal, admin, studies):
     needs_dspace_8(admin)
-    item = admin.create_item({"dc.title": "Reefs at night"}, studies["Publication"])
+    # DSpace 8 and 9 don't take the kind of the collection, and only a publication can have a project
+    night = {"dc.title": "Reefs at night", "dspace.entity.type": "Publication"}
+    item = admin.create_item(night, studies["Publication"])
     admin.create_item({"dc.title": "Reef watch", "dspace.entity.type": "Project"}, studies["Project"])
     events = [
         an_event(item, "ENRICH/MISSING/ABSTRACT", **{"abstracts[0]": "They glow."}),
