@@ -31,6 +31,7 @@ jobs:
       github.event.pull_request.user.login == 'dependabot[bot]' &&
       !startsWith(github.head_ref, 'dependabot/github_actions/')
     permissions:
+      actions: write
       contents: write
       pull-requests: write
     steps:
@@ -38,4 +39,8 @@ jobs:
       - run: gh pr merge --merge "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # It decides if the update needs a new version
+      - run: gh workflow run release-updates.yml --repo "$GITHUB_REPOSITORY"
+        env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
