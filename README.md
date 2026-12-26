@@ -49,7 +49,7 @@ poetry run ruff format .
 poetry run python scripts/check_licenses.py
 ```
 
-The `server` tests need Docker. This starts a small DSpace at http://localhost:8080/server, which takes a minute or two to
+The `server` tests need Docker. This starts an empty DSpace at http://localhost:8080/server, which takes a minute or two to
 answer, and removes it at the end:
 ```
 docker compose -f tests/docker/docker-compose.yml up --detach
