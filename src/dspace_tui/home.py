@@ -1,21 +1,61 @@
 """The home page: what the repository is, what is in it and what came in last."""
 
-import asyncio
+from functools import partial
+from typing import Any
 
+from dspace import DSpaceResponsePage
 from dspace import Facet
+from dspace import SearchResults
 from textual.app import ComposeResult
 from textual.containers import Horizontal
 from textual.containers import Vertical
 from textual.content import Content
+from textual.reactive import reactive
 from textual.widgets import Footer
 from textual.widgets import Static
 
 from dspace_tui import objects
+from dspace_tui.connection import together
 from dspace_tui.widgets import Columns
 from dspace_tui.widgets import FacetList
 from dspace_tui.widgets import ResultList
 from dspace_tui.widgets import ServerScreen
 from dspace_tui.widgets import TopBar
+
+
+class Repository(Static):
+    """Which server it is, and how much is in it."""
+
+    # How far the numbers are, from the old ones to the new
+    counted: reactive[float] = reactive(1.0, init=False)
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(markup=False, **kwargs)
+        self.counts: dict[str, int | None] = {}
+        self.before: dict[str, int | None] = {}
+
+    def draw(self) -> None:
+        info = self.app.client.api_info
+        parts = [
+            (objects.one_line(info.dspaceName), "bold $text-accent"),
+            f"\n{objects.one_line(info.dspaceVersion)}\n",
+            (objects.one_line(info.dspaceServer), "$foreground 60%"),
+            "\n\n",
+        ]
+        for name, count in self.counts.items():
+            old = self.before.get(name) or 0
+            shown = "?" if count is None else f"{round(old + (count - old) * self.counted):,}"
+            parts += [(shown, "bold $primary"), f" {name}   "]
+        self.update(Content.assemble(*parts))
+
+    def show(self, counts: dict[str, int | None]) -> None:
+        """The numbers go from the ones that were there to the new ones."""
+        self.before, self.counts = self.counts, counts
+        self.set_reactive(Repository.counted, 0.0)
+        self.animate("counted", 1.0, duration=0.8, easing="out_cubic")
+
+    def watch_counted(self) -> None:
+        self.draw()
 
 
 class HomeScreen(ServerScreen):
@@ -27,7 +67,7 @@ class HomeScreen(ServerScreen):
     def compose(self) -> ComposeResult:
         yield TopBar("home")
         with Horizontal(id="overview"):
-            yield Static(id="repository", classes="box", markup=False)
+            yield Repository(id="repository", classes="box")
             yield Columns(id="dates", classes="box")
         with Horizontal():
             yield ResultList(id="recent", classes="box")
@@ -45,35 +85,38 @@ class HomeScreen(ServerScreen):
             "subjects": "Subjects",
         }.items():
             self.query_one(f"#{name}").border_title = title
+        # The name of the repository is there from the start
+        self.filled.add(self.query_one("#repository"))
         self.action_reload()
 
     def action_reload(self) -> None:
-        self.show_repository()
+        self.query_one("#repository", Repository).draw()
         self.start(self.load_recent(0), "recent")
         self.start(self.load_counts(), "counts")
         self.start(self.load_facets(), "facets")
 
-    def show_repository(self, **counts: int | None) -> None:
-        info = self.client.api_info
-        parts = [
-            (objects.one_line(info.dspaceName), "bold $text-accent"),
-            f"\n{objects.one_line(info.dspaceVersion)}\n",
-            (objects.one_line(info.dspaceServer), "$foreground 60%"),
-            "\n\n",
-        ]
-        for name, count in counts.items():
-            parts += [(f"{'?' if count is None else f'{count:,}'}", "bold $primary"), f" {name}   "]
-        self.query_one("#repository", Static).update(Content.assemble(*parts))
-
     async def load_counts(self) -> None:
-        box = self.query_one("#repository")
-        pages = await asyncio.gather(
-            self.fill(box, self.client.search, dso_type="item", size=1),
-            self.fill(box, self.client.get_collections, size=1),
-            self.fill(box, self.client.get_communities, size=1),
-        )
-        items, collections, communities = (page.page.totalElements if page else None for page in pages)
-        self.show_repository(items=items, collections=collections, communities=communities)
+        client = self.client
+        ways = {
+            "items": partial(client.search, dso_type="item", size=1),
+            "collections": partial(client.get_collections, size=1),
+            "communities": partial(client.get_communities, size=1),
+        }
+
+        async def count() -> list[DSpaceResponsePage | SearchResults | Exception]:
+            pages = await together(lambda way: way(), ways.values())
+            if all(isinstance(page, Exception) for page in pages):
+                raise pages[0]
+            return pages
+
+        widget = self.query_one("#repository", Repository)
+        if pages := await self.fill(widget, count):
+            widget.show(
+                {
+                    name: None if isinstance(page, Exception) else page.page.totalElements
+                    for name, page in zip(ways, pages, strict=True)
+                }
+            )
 
     async def load_recent(self, page: int) -> None:
         box = self.query_one("#recent", ResultList)
@@ -87,7 +130,11 @@ class HomeScreen(ServerScreen):
     async def load_facets(self) -> None:
         dates = self.query_one("#dates", Columns)
         lists = {name: self.query_one(f"#{name}s", FacetList) for name in ("author", "subject")}
+        for widget in lists.values():
+            self.begin(widget)
         facets = await self.fill(dates, self.client.search_facets, dso_type="item", size=10) or []
+        for widget in lists.values():
+            self.end(widget, failed=not facets)
         by_name: dict[str, Facet] = {facet.name: facet for facet in facets}
         for name, widget in lists.items():
             widget.show([by_name[name]] if name in by_name else [])

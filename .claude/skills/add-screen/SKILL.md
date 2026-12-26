@@ -29,7 +29,8 @@ long it takes, and at what a user without permission gets.
 ## 4. Write it
 - A new screen gets a new module, and starts from `ServerScreen`.
 - Ask the server with `fill`, or with `self.app.ask` when no widget waits for the answer, in a worker started with `start`.
-- Think of the four states: loading, empty, error and full.
+  What changes something goes through `self.app.change`.
+- Think of the five states: loading, loading again, empty, error and full.
 - Put its keys in `BINDINGS`, and check that they mean the same as on the other screens.
 
 ## 5. Test it

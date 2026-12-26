@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import Iterator
 from contextlib import suppress
+from functools import partial
 
 from dspace import DSpaceObject
 from rich.text import Text
@@ -16,6 +17,7 @@ from textual.widgets.tree import TreeNode
 
 from dspace_tui import objects
 from dspace_tui.connection import ServerProblem
+from dspace_tui.connection import every
 from dspace_tui.details import Details
 from dspace_tui.dialogs import Choice
 from dspace_tui.manage import COLLECTION
@@ -24,6 +26,8 @@ from dspace_tui.manage import Confirmation
 from dspace_tui.manage import ObjectEditor
 from dspace_tui.manage import allowed
 from dspace_tui.metadata import MetadataScreen
+from dspace_tui.motion import moves
+from dspace_tui.motion import spinner
 from dspace_tui.policies import PermissionsScreen
 from dspace_tui.widgets import ResultList
 from dspace_tui.widgets import ServerScreen
@@ -65,6 +69,8 @@ class CommunitiesScreen(ServerScreen):
         # What was open in the tree, and where the cursor was, while it loads again
         self.opened: set[str] = set()
         self.selected: str | None = None
+        # Which one has the items that are on the screen
+        self.shown_in: str | None = None
 
     def compose(self) -> ComposeResult:
         yield TopBar("communities")
@@ -111,7 +117,7 @@ class CommunitiesScreen(ServerScreen):
     async def load_top(self) -> None:
         tree = self.query_one("#tree", Tree)
         client = self.client
-        found = await self.fill(tree, lambda: list(client.iterate(client.get_top_communities(size=100))))
+        found = await self.fill(tree, every, client, client.get_top_communities(size=100))
         if found is None:
             return
         tree.clear()
@@ -150,22 +156,31 @@ class CommunitiesScreen(ServerScreen):
     async def load_children(self, node: TreeNode) -> None:
         client = self.client
 
-        def children() -> list[DSpaceObject]:
-            return [
-                *client.iterate(client.get_subcommunities(node.data, size=100)),
-                *client.iterate(client.get_community_collections(node.data, size=100)),
-            ]
+        async def children() -> list[DSpaceObject]:
+            communities, collections = await asyncio.gather(
+                every(client, client.get_subcommunities(node.data, size=100)),
+                every(client, client.get_community_collections(node.data, size=100)),
+            )
+            return [*communities, *collections]
 
+        turning = self.set_interval(1 / 12, partial(self.turn, node), pause=not moves(self))
         try:
             found = await self.app.ask(children)
         except ServerProblem as problem:
             node.collapse()
             self.notify(str(problem), severity="error", markup=False)
             return
+        finally:
+            turning.stop()
+            node.set_label(self.label(node.data))
         for child in found:
             self.add(node, child)
         if not found:
             node.allow_expand = False
+
+    def turn(self, node: TreeNode) -> None:
+        """The spinner of a community that is opening."""
+        node.set_label(Text.assemble(self.label(node.data), (f"  {spinner()}", self.app.theme_variables["primary"])))
 
     def on_tree_node_highlighted(self, event: Tree.NodeHighlighted) -> None:
         self.query_one("#about", Details).show(event.node.data)
@@ -180,6 +195,10 @@ class CommunitiesScreen(ServerScreen):
     async def load_items(self, container: DSpaceObject, page: int = 0) -> None:
         await asyncio.sleep(self.PAUSE)
         widget = self.query_one("#inside", ResultList)
+        if container.uuid != self.shown_in:
+            # What is there is in another one, so it doesn't stay while this loads
+            self.filled.discard(widget)
+            self.shown_in = container.uuid
         found = await self.fill(
             widget,
             self.client.search,
@@ -264,7 +283,7 @@ class CommunitiesScreen(ServerScreen):
         kinds: list[str] = []
         # Only some repositories have different kinds of item
         with suppress(ServerProblem):
-            found = await self.app.ask(lambda: list(client.iterate(client.get_entity_types(size=100))))
+            found = await self.app.ask(every, client, client.get_entity_types(size=100))
             kinds = [kind.label for kind in found if kind.label != "none"]
         self.create(node, "collection", kinds)
 
@@ -272,10 +291,10 @@ class CommunitiesScreen(ServerScreen):
         """Ask for the metadata of a new one. Without a node, it goes to the top."""
         client = self.client
 
-        def send(metadata: dict[str, str]) -> DSpaceObject:
+        async def send(metadata: dict[str, str]) -> DSpaceObject:
             if kind == "collection":
-                return client.create_collection(metadata, node.data)
-            return client.create_community(metadata, node.data if node else None)
+                return await client.create_collection(metadata, node.data)
+            return await client.create_community(metadata, node.data if node else None)
 
         def created(done: bool | None) -> None:
             if done:

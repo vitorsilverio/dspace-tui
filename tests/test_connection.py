@@ -1,12 +1,15 @@
 import asyncio
 import threading
 
+import httpx
 import pytest
 
 from dspace_tui import connection
 from dspace_tui.connection import ServerProblem
 from dspace_tui.connection import complete
 from dspace_tui.connection import connect
+from dspace_tui.connection import none_failed
+from dspace_tui.connection import together
 
 
 @pytest.mark.parametrize(
@@ -42,32 +45,49 @@ async def test_a_web_interface_that_does_not_say_where_the_api_is(server, rest):
         await connect(f"{server.url.removesuffix('/server')}/ui")
 
 
-def test_a_safe_site_does_not_lead_to_one_that_is_not(monkeypatch):
-    class Answer:
-        def raise_for_status(self):
-            return self
+async def test_a_safe_site_does_not_lead_to_one_that_is_not(monkeypatch):
+    rest = {"host": "api.example.org", "port": 443, "nameSpace": "/server"}
 
-        def json(self):
-            return {"rest": {"ssl": self.ssl, "host": "api.example.org", "port": 443, "nameSpace": "/server"}}
+    async def get(browser, address):
+        return httpx.Response(200, json={"rest": rest}, request=httpx.Request("GET", address))
 
-    monkeypatch.setattr(connection.httpx, "get", lambda *args, **kwargs: Answer())
-    Answer.ssl = False
-    assert connection._address_in_web_interface("https://example.org") is None
-    Answer.ssl = True
-    assert connection._address_in_web_interface("https://example.org") == "https://api.example.org/server"
+    monkeypatch.setattr("httpx.AsyncClient.get", get)
+    rest["ssl"] = False
+    assert await connection._address_in_web_interface("https://example.org") is None
+    rest["ssl"] = True
+    assert await connection._address_in_web_interface("https://example.org") == "https://api.example.org/server"
 
 
-async def test_an_error_in_the_background_comes_back():
+async def test_a_few_at_the_same_time():
+    now, most = 0, 0
+
+    async def work(number):
+        nonlocal now, most
+        now, most = now + 1, max(most, now + 1)
+        await asyncio.sleep(0.01)
+        now -= 1
+        return 1 / number
+
+    answers = await together(work, range(20))
+    assert most == connection.AT_ONCE
+    assert isinstance(answers[0], ZeroDivisionError)
+    assert answers[1:3] == [1, 0.5]
     with pytest.raises(ZeroDivisionError):
-        await connection.in_background(lambda: 1 / 0)
+        none_failed(answers)
 
 
-async def test_an_answer_that_nobody_waits_for_is_dropped():
+async def test_nothing_waits_for_a_thread():
     release = threading.Event()
-    task = asyncio.create_task(connection.in_background(release.wait))
+    loop = asyncio.get_running_loop()
+    loop.set_default_executor(connection.Threads())
+    assert await asyncio.to_thread(lambda: threading.current_thread().daemon)
+    with pytest.raises(ZeroDivisionError):
+        await asyncio.to_thread(lambda: 1 / 0)
+    waiting = asyncio.create_task(asyncio.to_thread(release.wait))
     await asyncio.sleep(0.01)
-    task.cancel()
+    waiting.cancel()
     with pytest.raises(asyncio.CancelledError):
-        await task
+        await waiting
+    # It would wait for the thread, if it was one of the others
+    await asyncio.wait_for(loop.shutdown_default_executor(), 1)
     release.set()
-    await asyncio.sleep(0.05)

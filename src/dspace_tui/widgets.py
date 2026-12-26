@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from typing import Any
 from typing import TypeVar
 
-from dspace import DSpaceClient
+from dspace import AsyncDSpaceClient
 from dspace import DSpaceObject
 from dspace import Facet
 from dspace import FacetValue
@@ -15,11 +15,10 @@ from dspace import SearchFilter
 from textual import events
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.color import Color
-from textual.color import Gradient
 from textual.containers import Horizontal
 from textual.content import Content
 from textual.message import Message
+from textual.reactive import reactive
 from textual.screen import Screen
 from textual.widget import Widget
 from textual.widgets import OptionList
@@ -29,6 +28,11 @@ from textual.widgets.option_list import Option
 from dspace_tui import objects
 from dspace_tui.connection import LoginEnded
 from dspace_tui.connection import ServerProblem
+from dspace_tui.motion import gradient
+from dspace_tui.motion import meter
+from dspace_tui.motion import moves
+from dspace_tui.motion import refreshing
+from dspace_tui.motion import spinner
 from dspace_tui.session import Session
 
 T = TypeVar("T")
@@ -57,8 +61,13 @@ class ServerScreen(Screen[None]):
         Binding("q", "app.quit", "Quit"),
     ]
 
+    def __init__(self) -> None:
+        super().__init__()
+        # The widgets that already had an answer
+        self.filled: set[Widget] = set()
+
     @property
-    def client(self) -> DSpaceClient:
+    def client(self) -> AsyncDSpaceClient:
         return self.app.client
 
     def on_mount(self) -> None:
@@ -73,13 +82,13 @@ class ServerScreen(Screen[None]):
         """Ask the server again."""
 
     async def fill(self, widget: Widget, function: Callable[..., T], *args: Any, **kwargs: Any) -> T | None:
-        """Ask the server for what goes in a widget, which says that it is loading.
+        """Ask the server for what goes in a widget, which shows that it is loading.
 
-        A problem is shown in the widget, and the answer is None.
+        What it had stays there until the answer comes. A problem is shown in the widget, and the answer is None.
         """
         # A widget that is loading loses the cursor
         had_focus = widget.has_focus or (widget.loading and self.focused is None)
-        widget.loading = True
+        self.begin(widget)
         answer, problem = None, None
         # If another request took the place of this one, or the screen was closed, nothing below runs
         try:
@@ -89,7 +98,7 @@ class ServerScreen(Screen[None]):
             pass
         except ServerProblem as raised:
             problem = str(raised)
-        widget.loading = False
+        self.end(widget, failed=problem is not None)
         if problem and hasattr(widget, "show_problem"):
             widget.show_problem(problem)
         elif problem:
@@ -99,6 +108,22 @@ class ServerScreen(Screen[None]):
         # The keys of the widget were off while it was loading
         self.refresh_bindings()
         return answer
+
+    def begin(self, widget: Widget) -> None:
+        """Show that a widget is loading."""
+        if widget in self.filled:
+            refreshing(widget, True)
+        else:
+            widget.loading = True
+
+    def end(self, widget: Widget, failed: bool = False) -> None:
+        """What goes in the widget is here."""
+        widget.loading = False
+        refreshing(widget, False)
+        if failed:
+            self.filled.discard(widget)
+        else:
+            self.filled.add(widget)
 
     def start(self, work: Awaitable[None], group: str = "load") -> None:
         """Do something that asks the server, instead of what the same group was still doing."""
@@ -138,11 +163,26 @@ class TopBar(Horizontal):
         yield Static("dspace-tui", id="name")
         for tab, label in self.TABS.items():
             yield Tab(tab, label, tab == self.tab)
+        yield Static(id="activity")
         yield Static(id="server-name")
         yield Static(id="user")
 
     def on_mount(self) -> None:
         self.show()
+        self.timer = self.set_interval(1 / 12, self.turn, pause=True)
+        self.watch(self.app, "asking", self.show_activity)
+
+    def show_activity(self, asking: int) -> None:
+        """A spinner, while the server has something to answer."""
+        if asking and moves(self):
+            self.turn()
+            self.timer.resume()
+        else:
+            self.timer.pause()
+            self.query_one("#activity", Static).update("")
+
+    def turn(self) -> None:
+        self.query_one("#activity", Static).update(spinner())
 
     def show(self) -> None:
         """Say which server it is and who is logged in."""
@@ -196,6 +236,10 @@ class ServerList(OptionList):
         if self.sentence:
             self.draw_sentence()
             return
+        self.draw_again()
+
+    def draw_again(self) -> None:
+        """Write the list again, with the cursor where it is."""
         highlighted = self.highlighted
         self.draw()
         self.highlighted = highlighted
@@ -240,6 +284,9 @@ class ResultList(ServerList):
         self.date = date
 
     def show(self, items: Sequence[DSpaceObject], page: int, size: int, total: int, empty: str) -> None:
+        # The cursor stays when they are the same as before
+        same = [item.uuid for item in items] == [item.uuid for item in self.items]
+        highlighted = self.highlighted if same else 0
         self.items = items
         self.page = page
         self.pages = -(-total // size) if size else 0
@@ -249,7 +296,7 @@ class ResultList(ServerList):
             return
         self.sentence = None
         self.draw()
-        self.highlighted = 0
+        self.highlighted = highlighted
 
     def say(self, text: str, style: str = "$foreground 60%") -> None:
         self.items = []
@@ -287,6 +334,8 @@ class FacetList(ServerList):
     BINDINGS = [
         Binding("enter", "select", "Filter"),
     ]
+    # How far the meters are, from what they had before
+    grown: reactive[float] = reactive(1.0, init=False)
 
     class Chosen(Message):
         """The person wants only the items with a value."""
@@ -314,18 +363,35 @@ class FacetList(ServerList):
         super().__init__(**kwargs)
         self.headings = headings
         self.facets: Sequence[Facet] = []
+        # How much of its meter each value has, and had before
+        self.parts: dict[tuple[str, str], float] = {}
+        self.parts_before: dict[tuple[str, str], float] = {}
         self.filters: Sequence[str] = []
         self.messages: list[Message | None] = []
 
     def show(self, facets: Sequence[Facet], filters: Sequence[str] = ()) -> None:
         """Show the facets that have values, after the filters that are already on."""
         self.facets = [facet for facet in facets if facet.values]
+        parts = {
+            (facet.name, value.label): value.count / max(other.count for other in facet.values)
+            for facet in self.facets
+            for value in facet.values
+        }
+        if parts != self.parts:
+            self.parts_before, self.parts = self.parts, parts
+            self.set_reactive(FacetList.grown, 0.0)
+            self.animate("grown", 1.0, duration=0.5, easing="out_cubic")
         self.filters = filters
         if self.facets or filters:
             self.sentence = None
             self.draw()
         else:
             self.say("Nothing here yet")
+
+    def watch_grown(self, before: float, now: float) -> None:
+        # The meters have few squares, so most steps would look the same
+        if self.facets and (now == 1 or int(before * 10) != int(now * 10)):
+            self.draw_again()
 
     def draw(self) -> None:
         width = self.room
@@ -345,20 +411,21 @@ class FacetList(ServerList):
             if self.headings:
                 space = "\n" if options else ""
                 add(Content.styled(f"{space}{objects.facet_name(facet.name)}", "bold $text-accent"), None)
-            most = max(value.count for value in facet.values)
             for value in facet.values:
-                add(self.value_line(facet.name, value, most, width), self.Chosen(facet.name, value))
+                add(self.value_line(facet.name, value, width), self.Chosen(facet.name, value))
             if self.headings and "next" in (facet.links or {}):
                 add(Content.styled("more…", "$foreground 60%"), self.MoreWanted(facet.name))
         self.set_options(options)
 
-    def value_line(self, facet: str, value: FacetValue, most: int, width: int) -> Content:
+    def value_line(self, facet: str, value: FacetValue, width: int) -> Content:
         count = f"{value.count:,}".rjust(6)
         # The name matters more than the meter when there is little room
         squares = 8 if width >= 30 else 3
         label = Content(objects.facet_label(facet, value.label))
         label = label.truncate(max(width - squares - len(count) - 1, 5), ellipsis=True, pad=True)
-        return Content.assemble(label, " ", meter(self, value.count / most, squares), (count, "$foreground 60%"))
+        old = self.parts_before.get((facet, value.label), 0)
+        part = old + (self.parts[facet, value.label] - old) * self.grown
+        return Content.assemble(label, " ", meter(self, part, squares), (count, "$foreground 60%"))
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         event.stop()
@@ -366,32 +433,26 @@ class FacetList(ServerList):
             self.post_message(chosen)
 
 
-def gradient(widget: Widget) -> Gradient:
-    """From one color of the theme to another, for everything that is a measure."""
-    colors = widget.app.theme_variables
-    return Gradient.from_colors(Color.parse(colors["secondary"]), Color.parse(colors["primary"]))
-
-
-def meter(widget: Widget, part: float, width: int) -> Content:
-    """A line of small squares, as in btop."""
-    # Something is always there for what is more than zero
-    filled = max(round(part * width), 1) if part > 0 else 0
-    colors = gradient(widget)
-    squares = [("■", colors.get_color(place / max(width - 1, 1)).hex) for place in range(filled)]
-    return Content.assemble(*squares, ("■" * (width - filled), "$foreground 15%"))
-
-
 class Columns(Static):
     """A chart with one column for each value."""
 
     EIGHTHS = " ▁▂▃▄▅▆▇█"
+    # How far the columns are, from what they were before
+    grown: reactive[float] = reactive(1.0, init=False)
 
     def __init__(self, **kwargs: Any):
         super().__init__(markup=False, **kwargs)
         self.values: Sequence[tuple[str, int]] = []
+        self.before: dict[str, int] = {}
 
     def show(self, values: Sequence[tuple[str, int]]) -> None:
-        self.values = values
+        if values != self.values:
+            self.before, self.values = dict(self.values), values
+            self.set_reactive(Columns.grown, 0.0)
+            self.animate("grown", 1.0, duration=0.6, easing="out_cubic")
+        self.draw()
+
+    def watch_grown(self) -> None:
         self.draw()
 
     def show_problem(self, text: str) -> None:
@@ -411,11 +472,17 @@ class Columns(Static):
         room = min(width // len(shown), 14)
         most = max(count for _, count in shown) or 1
         tall = height - 2
+        olds = [self.before.get(label, 0) for label, _ in shown]
+        most_before = max(olds) or 1
+        sizes = [
+            old / most_before + (count / most - old / most_before) * self.grown
+            for old, (_, count) in zip(olds, shown, strict=True)
+        ]
         colors = gradient(self)
         lines = [Content("").join(Content.styled(f"{count:,}".center(room), "$foreground 60%") for _, count in shown)]
         for row in range(tall, 0, -1):
             color = colors.get_color((row - 1) / max(tall - 1, 1)).hex
-            cells = (self.EIGHTHS[min(max(round(count / most * tall * 8) - (row - 1) * 8, 0), 8)] for _, count in shown)
+            cells = (self.EIGHTHS[min(max(round(size * tall * 8) - (row - 1) * 8, 0), 8)] for size in sizes)
             lines.append(Content.styled("".join((cell * (room - 2)).center(room) for cell in cells), color))
         lines.append(Content("".join(label.center(room) for label, _ in shown)))
         self.update(Content("\n").join(lines))

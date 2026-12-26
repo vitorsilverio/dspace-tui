@@ -1,34 +1,40 @@
 """The app itself: the server that is open, and going from a screen to another."""
 
+import asyncio
 import shutil
 import tempfile
+from collections.abc import Awaitable
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from typing import TypeVar
 
+from dspace import AsyncDSpaceClient
 from dspace import DSpaceBitstream
-from dspace import DSpaceClient
 from dspace import DSpaceObject
 from dspace import SearchFilter
 from platformdirs import user_downloads_path
 from textual.app import App
+from textual.reactive import reactive
 from textual.signal import Signal
 from textual.theme import Theme
+from textual.widget import Widget
 
 from dspace_tui.account import AccountScreen
 from dspace_tui.account import LoginScreen
 from dspace_tui.communities import CommunitiesScreen
-from dspace_tui.connection import TIMEOUT
 from dspace_tui.connection import LoginEnded
 from dspace_tui.connection import LoginNeeded
 from dspace_tui.connection import ServerProblem
+from dspace_tui.connection import Threads
 from dspace_tui.connection import ask
+from dspace_tui.connection import open_client
 from dspace_tui.home import HomeScreen
 from dspace_tui.item import ItemScreen
 from dspace_tui.item import free_path
 from dspace_tui.mine import MyDSpaceScreen
+from dspace_tui.motion import Skeleton
 from dspace_tui.search import SearchScreen
 from dspace_tui.servers import ServersScreen
 from dspace_tui.session import Session
@@ -76,10 +82,13 @@ class DSpaceTui(App[None]):
     HORIZONTAL_BREAKPOINTS = [(0, "-narrow"), (110, "-wide")]
     VERTICAL_BREAKPOINTS = [(0, "-short"), (32, "-tall")]
 
+    # How many answers of the server are on their way
+    asking: reactive[int] = reactive(0)
+
     def __init__(self, server: str | None = None):
         super().__init__()
         self.server = server
-        self.client: DSpaceClient | None = None
+        self.client: AsyncDSpaceClient | None = None
         self.address = ""
         self.session: Session | None = None
         # Someone logged in or out, or the login ran out
@@ -92,25 +101,28 @@ class DSpaceTui(App[None]):
         self.owner: str | None = None
         # The files that are being downloaded
         self.downloads: dict[str, Download] = {}
+        # What is being changed on the server
+        self.changes: set[asyncio.Task] = set()
         self.register_theme(THEME)
 
     def on_mount(self) -> None:
+        asyncio.get_running_loop().set_default_executor(Threads())
         self.theme = self.settings.theme if self.settings.theme in self.available_themes else DEFAULT_THEME
         self.theme_changed_signal.subscribe(self, self.remember_theme)
         self.push_screen(ServersScreen(self.server))
 
-    def on_unmount(self) -> None:
+    async def on_unmount(self) -> None:
         for download in self.downloads.values():
             shutil.rmtree(download.place, ignore_errors=True)
         if self.client:
-            self.client.close()
+            await self.client.close()
 
     def remember_theme(self, theme: Theme) -> None:
         if theme.name != self.settings.theme:
             self.settings.theme = theme.name
             self.settings.save()
 
-    async def use(self, client: DSpaceClient, address: str) -> None:
+    async def use(self, client: AsyncDSpaceClient, address: str) -> None:
         """Open a server, and forget what the screens showed of the one before."""
         old_client, old_tabs = self.client, self.tabs
         self.client, self.address, self.session, self.owner = client, address, None, None
@@ -124,7 +136,7 @@ class DSpaceTui(App[None]):
         for mode in old_tabs.values():
             await self.remove_mode(mode)
         if old_client:
-            old_client.close()
+            await old_client.close()
 
     @property
     def tab(self) -> str:
@@ -137,9 +149,13 @@ class DSpaceTui(App[None]):
         else:
             self.switch_mode(self.tabs[tab])
 
-    async def ask(self, function: Callable[..., T], *args: Any, **kwargs: Any) -> T:
-        """Call a method of dspace-client in the background. A login that ran out is noticed here."""
+    async def ask(self, function: Callable[..., Awaitable[T]], *args: Any, **kwargs: Any) -> T:
+        """Call a method of dspace-client. A login that ran out is noticed here.
+
+        It stops when the person goes somewhere else, so what changes something goes in ``change`` instead.
+        """
         session = self.session
+        self.asking += 1
         try:
             return await ask(function, *args, **kwargs)
         except LoginNeeded as problem:
@@ -151,35 +167,56 @@ class DSpaceTui(App[None]):
                 self.notify("Your login ran out. Press l to log in again.", severity="warning")
                 self.run_worker(self.log_out(everywhere=False))
             raise LoginEnded("Your login ran out.") from problem
+        finally:
+            self.asking -= 1
 
-    async def log_in(self, how: Callable[[DSpaceClient], None]) -> None:
+    def get_loading_widget(self) -> Widget:
+        return Skeleton()
+
+    async def change(self, function: Callable[..., Awaitable[T]], *args: Any, **kwargs: Any) -> T:
+        """The same for what changes something, which goes on to its end wherever the person goes."""
+        work = asyncio.create_task(self.ask(function, *args, **kwargs))
+        # The loop only keeps a weak reference
+        self.changes.add(work)
+        work.add_done_callback(self.changes.discard)
+        try:
+            return await asyncio.shield(work)
+        except asyncio.CancelledError:
+            # Nobody else would say what went wrong
+            work.add_done_callback(self.tell_problem)
+            raise
+
+    def tell_problem(self, work: asyncio.Task) -> None:
+        if not work.cancelled() and (problem := work.exception()):
+            self.notify(str(problem), title="Not done", severity="error", markup=False)
+
+    async def log_in(self, how: Callable[[AsyncDSpaceClient], Awaitable[None]]) -> None:
         """Log in with a method of the client that it gets.
 
         It is a new client, so that nothing changes if the login fails or is given up.
         """
-        address = self.address
 
-        def start() -> tuple[DSpaceClient, Session | None]:
-            client = DSpaceClient(address, timeout=TIMEOUT)
+        async def start() -> tuple[AsyncDSpaceClient, Session | None]:
+            client = await open_client(self.address)
             try:
-                how(client)
-                return client, read_session(client)
+                await how(client)
+                return client, await read_session(client)
             except BaseException:
-                client.close()
+                await client.close()
                 raise
 
-        self.change_session(*await ask(start))
+        await self.change_session(*await ask(start))
 
     async def log_out(self, everywhere: bool) -> None:
         """Go on without a login. Everywhere also ends the other sessions of the user, which is how DSpace does it."""
         if everywhere:
-            await self.ask(self.client.logout)
-        self.change_session(await ask(DSpaceClient, self.address, timeout=TIMEOUT), None)
+            await self.change(self.client.logout)
+        await self.change_session(await ask(open_client, self.address), None)
 
-    def change_session(self, client: DSpaceClient, session: Session | None) -> None:
+    async def change_session(self, client: AsyncDSpaceClient, session: Session | None) -> None:
         old, self.client, self.session = self.client, client, session
         self.session_changed.publish(session)
-        old.close()
+        await old.close()
 
     async def settle(self) -> None:
         """After a login or a logout that the person asked for, forget the submissions of who was there before.

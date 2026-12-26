@@ -164,21 +164,29 @@ async def test_more_reviews_than_fit(server, terminal):
 
 @pytest.mark.parametrize("claimed", [0, 1, 3, 10, 13, 20])
 @pytest.mark.parametrize("pool", [0, 1, 7, 10, 25])
-def test_the_reviews_that_were_taken_come_first(claimed, pool):
+async def test_the_reviews_that_were_taken_come_first(claimed, pool):
     def page(tasks, number, size):
         pages = SimpleNamespace(number=number, totalPages=-(-len(tasks) // size), totalElements=len(tasks))
         return SimpleNamespace(objects=tasks[number * size : (number + 1) * size], page=pages)
 
     mine, free = [f"mine {number}" for number in range(claimed)], [f"free {number}" for number in range(pool)]
-    client = SimpleNamespace(
-        get_claimed_tasks=lambda user, size: page(mine, 0, size),
-        get_pool_tasks=lambda user, page_=0, **options: page(free, options["page"], options["size"]),
-        iterate=lambda first: first.objects,
-    )
+
+    class Client:
+        async def get_claimed_tasks(self, user, size):
+            return page(mine, 0, size)
+
+        async def get_pool_tasks(self, user, **options):
+            return page(free, options["page"], options["size"])
+
+        async def iterate(self, first):
+            for task in first.objects:
+                yield task
+
+    client = Client()
     everything = mine + free
     for number in range(5):
         expected = (everything[number * 10 : number * 10 + 10], len(everything))
-        assert find_reviews(client, "jane", number, 10) == expected
+        assert await find_reviews(client, "jane", number, 10) == expected
 
 
 async def test_asks_for_no_submissions_without_a_login(server, terminal):

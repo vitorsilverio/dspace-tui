@@ -17,8 +17,13 @@ quick to use as bpytop. Follow these rules whether you are a person or a coding 
   one object ask `client.is_authorized`. Use the same features that dspace-angular uses. A server can still refuse, so say why when it does.
 - **The keyboard does everything,** and the footer shows the keys of the screen. The mouse works too. The same key does the
   same thing on every screen.
-- **Never block.** Every call to the server goes through `app.ask` or `fill`, in a worker. Show that something is loading, and
-  let the person leave before it ends.
+- **Never block.** The client is the one for asyncio, and every call to the server goes through `fill`, `app.ask` or
+  `app.change`, in a worker. The first two stop when the person leaves. `app.change` is for what changes something, and goes
+  on to its end. Ask for things that don't depend on each other at the same time, with `together` or `asyncio.gather`.
+- **Show that something is going on.** `fill` does it: the shape of a list the first time, and after that a light on the
+  border, while what was there stays. The other things that move are in `motion.py`. They are short, they never hold the
+  person up, and they stop when nothing is loading. With `TEXTUAL_ANIMATIONS=none` nothing moves, and the app has to say the
+  same without it.
 - **Every error is a sentence for a person,** which says what happened and what to do. Nothing the server answers may close
   the app.
 - **Ask before what can't be undone,** and say what is lost.
@@ -40,7 +45,8 @@ quick to use as bpytop. Follow these rules whether you are a person or a coding 
 
 - `tests/depositing.py` is the part of the simulated server for submissions and reviews, and `tests/managing.py` the one for
   the administration of the content.
-- Test through the interface, with the keys that a person presses. See `run_test` in Textual.
+- Test through the interface, with the keys that a person presses. See `run_test` in Textual. The tests turn off what moves,
+  and `terminal(..., moving=True)` turns it on.
 - The simulated server only knows what we told it. Copy its answers from a real one, and don't call something done until it
   ran on a real one.
 - A bug fix starts with a test that fails because of the bug.
@@ -52,8 +58,9 @@ quick to use as bpytop. Follow these rules whether you are a person or a coding 
 - `src/dspace_tui/cli.py`: the command and its arguments.
 - `src/dspace_tui/app.py`: the server that is open, and going from a screen to another. Each tab is a Textual mode, with its
   own stack of screens.
-- `src/dspace_tui/connection.py`: connecting to a server, and calls that don't block. It turns what can go wrong into
-  sentences.
+- `src/dspace_tui/connection.py`: connecting to a server, and asking it for several things at the same time. It turns what can
+  go wrong into sentences.
+- `src/dspace_tui/motion.py`: what moves while something loads or arrives.
 - `src/dspace_tui/objects.py`: what to show of the objects of a server, and `clean`.
 - `src/dspace_tui/session.py` and `account.py`: who is logged in and what they may do, and the screens to log in and out. A
   login is a new client, and `session_changed` tells every screen to load again.

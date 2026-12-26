@@ -87,9 +87,9 @@ class ReviewScreen(ItemScreen):
         await super().load_files()
         self.show_item()
 
-    def find_files(self) -> list[DSpaceBitstream]:
-        self.item = self.client.get_submission_item(self.submission)
-        return super().find_files()
+    async def find_files(self) -> list[DSpaceBitstream]:
+        self.item = await self.client.get_submission_item(self.submission)
+        return await super().find_files()
 
     async def load_place(self) -> None:
         try:
@@ -146,7 +146,7 @@ class ReviewScreen(ItemScreen):
             case "submit_reject":
 
                 async def reject(reason: str) -> None:
-                    await self.app.ask(self.client.reject_task, self.review_task, reason)
+                    await self.app.change(self.client.reject_task, self.review_task, reason)
 
                 hint = "Why, and whether it can be corrected and sent again. Who submitted it receives this text."
                 self.app.push_screen(Writing("Reject", hint, reject), self.leave_with("Sent back to who submitted it"))
@@ -180,16 +180,16 @@ class ReviewScreen(ItemScreen):
 
     async def claim(self) -> None:
         try:
-            self.review_task = await self.app.ask(self.client.claim_task, self.review_task)
+            self.review_task = await self.app.change(self.client.claim_task, self.review_task)
         except ServerProblem as problem:
             self.notify(str(problem), title="Not taken", severity="error", markup=False)
         else:
             await self.load_actions()
 
-    async def finish(self, done: str, function: Callable[..., object], *args: object) -> None:
+    async def finish(self, done: str, function: Callable[..., Awaitable[object]], *args: object) -> None:
         """Do what ends this review for the person."""
         try:
-            await self.app.ask(function, *args)
+            await self.app.change(function, *args)
         except ServerProblem as problem:
             self.notify(str(problem), severity="error", markup=False)
         else:
@@ -218,7 +218,7 @@ class ReviewScreen(ItemScreen):
                 return
 
             async def send(text: str) -> None:
-                await self.app.ask(self.client.score_task, self.review_task, int(score), text or None)
+                await self.app.change(self.client.score_task, self.review_task, int(score), text or None)
 
             hint = "Why this score." if needs_text else "Why this score. You can also leave it empty."
             title = f"Rate {score} of {most}"
@@ -231,10 +231,10 @@ class ReviewScreen(ItemScreen):
         # Without a group, the reviewer can be anyone
         group = self.info.get("group")
 
-        def find(text: str) -> list[DSpaceObject]:
+        async def find(text: str) -> list[DSpaceObject]:
             if not group:
-                return self.client.find_epeople(text, size=50).objects
-            people = self.client.get_group_members(group, size=100).objects
+                return (await self.client.find_epeople(text, size=50)).objects
+            people = (await self.client.get_group_members(group, size=100)).objects
             return [person for person in people if text.lower() in f"{person.name} {person.email}".lower()]
 
         def label(person: DSpaceObject) -> Content:

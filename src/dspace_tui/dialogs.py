@@ -23,6 +23,7 @@ from textual.widgets.option_list import Option
 from dspace_tui.account import LoginScreen
 from dspace_tui.connection import LoginEnded
 from dspace_tui.connection import ServerProblem
+from dspace_tui.motion import Status
 from dspace_tui.widgets import ServerList
 
 
@@ -112,7 +113,7 @@ class Editor(ModalScreen[bool]):
             hint.display = bool(self.hint)
             yield hint
             yield from self.compose_fields()
-            yield Static(classes="message", markup=False)
+            yield Status(classes="message")
         yield Footer()
 
     def compose_fields(self) -> ComposeResult:
@@ -133,11 +134,17 @@ class Editor(ModalScreen[bool]):
         self.action_save()
 
     def say(self, text: str, style: str = "$foreground 60%") -> None:
-        message = self.query_one(".message", Static)
-        message.update(Content.styled(text, style))
+        message = self.query_one(".message", Status)
+        message.say(text, style)
         if text:
             # It is under the fields, which can be more than what fits in the window
             self.call_after_refresh(message.scroll_visible, animate=False)
+
+    def wait(self, text: str) -> None:
+        """Say what is going on, until the next ``say``."""
+        message = self.query_one(".message", Status)
+        message.wait(text)
+        self.call_after_refresh(message.scroll_visible, animate=False)
 
     def action_leave(self) -> None:
         def leave(sure: bool | None) -> None:
@@ -158,7 +165,7 @@ class Editor(ModalScreen[bool]):
 
     async def _save(self) -> None:
         self.saving = True
-        self.say("Saving…")
+        self.wait("Saving…")
         try:
             await self.save()
         except LoginEnded:
@@ -209,7 +216,7 @@ class Finder(ModalScreen[DSpaceObject | None]):
         self,
         title: str,
         placeholder: str,
-        find: Callable[[str], list[DSpaceObject]],
+        find: Callable[[str], Awaitable[list[DSpaceObject]]],
         label: Callable[[DSpaceObject], Content],
     ):
         super().__init__()
@@ -280,7 +287,7 @@ class FileChooser(ModalScreen[Path | None]):
             dialog.border_title = "Add a file"
             yield Input(placeholder="Its path, or choose it below", classes="box")
             yield FileTree(Path.home(), classes="box")
-            yield Static(classes="message", markup=False)
+            yield Status(classes="message")
         yield Footer()
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
@@ -294,8 +301,7 @@ class FileChooser(ModalScreen[Path | None]):
         elif path.is_file():
             self.dismiss(path)
         else:
-            message = Content.styled("There is no such file on this computer.", "$text-error")
-            self.query_one(".message", Static).update(message)
+            self.query_one(".message", Status).say("There is no such file on this computer.", "$text-error")
 
     def on_directory_tree_file_selected(self, event: DirectoryTree.FileSelected) -> None:
         self.dismiss(event.path)

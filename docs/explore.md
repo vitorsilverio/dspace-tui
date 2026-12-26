@@ -16,6 +16,11 @@ asks for one and lists the repositories that you used before. Press `c` to go to
 The first screen shows how much there is in the repository, how many items it has from each period, and the most recent
 submissions. The authors, subjects and dates at the side are links: press `enter` on one to search for its items.
 
+Press `r` on any screen to ask the repository again. What was there stays until the answer comes, with a light on the border of
+the box. If you prefer a still screen, [nothing has to move](help.md#i-dont-want-anything-to-move).
+
+![The home page, the search and the communities while they load](loading.gif)
+
 ## Search
 ![The search](search.png)
 

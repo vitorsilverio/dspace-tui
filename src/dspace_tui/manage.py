@@ -1,10 +1,11 @@
 """What someone may do with an object of the repository, and the windows and screens to do it."""
 
+from collections.abc import Awaitable
 from collections.abc import Callable
 from collections.abc import Sequence
 from typing import Any
 
-from dspace import DSpaceClient
+from dspace import AsyncDSpaceClient
 from dspace import DSpaceObject
 from dspace import Metadata
 from dspace import MetadataPatch
@@ -44,20 +45,20 @@ FILE = {"dc.title": ("Name", False), "dc.description": ("Description", False)}
 NOT_NOW = "Someone else changed this while you were here. Go back to see how it is now."
 
 
-def allowed(client: DSpaceClient, user: str, obj: DSpaceObject, *features: str) -> frozenset[str]:
-    """Which of the features the server lets a user do with an object. For use in the background."""
-    found = client.get_authorizations_of_objects([obj], user, list(features), size=len(features))
+async def allowed(client: AsyncDSpaceClient, user: str, obj: DSpaceObject, *features: str) -> frozenset[str]:
+    """Which of the features the server lets a user do with an object."""
+    found = await client.get_authorizations_of_objects([obj], user, list(features), size=len(features))
     # The id has the user, the feature, the type and the object
     return frozenset(name for name in features if any(f"_{name}_" in f"_{one.id}_" for one in found.objects))
 
 
-def fetch(client: DSpaceClient, obj: DSpaceObject) -> DSpaceObject:
+async def fetch(client: AsyncDSpaceClient, obj: DSpaceObject) -> DSpaceObject:
     """The object as it is now."""
-    return getattr(client, f"get_{obj.type}")(obj)
+    return await getattr(client, f"get_{obj.type}")(obj)
 
 
-def update(client: DSpaceClient, obj: DSpaceObject, patches: list[MetadataPatch]) -> DSpaceObject:
-    return getattr(client, f"update_{obj.type}_metadata")(obj, patches)
+async def update(client: AsyncDSpaceClient, obj: DSpaceObject, patches: list[MetadataPatch]) -> DSpaceObject:
+    return await getattr(client, f"update_{obj.type}_metadata")(obj, patches)
 
 
 def values_in(obj: DSpaceObject, field: str) -> list[Metadata]:
@@ -94,7 +95,7 @@ class ObjectEditor(Editor):
         title: str,
         fields: dict[str, tuple[str, bool]],
         obj: DSpaceObject | None = None,
-        create: Callable[[dict[str, str]], DSpaceObject] | None = None,
+        create: Callable[[dict[str, str]], Awaitable[DSpaceObject]] | None = None,
         kinds: Sequence[str] = (),
     ):
         super().__init__(title)
@@ -146,14 +147,14 @@ class ObjectEditor(Editor):
             metadata = {name: text for name, text in texts.items() if text}
             if self.kinds and isinstance(kind := self.query_one(Select).value, str):
                 metadata["dspace.entity.type"] = kind
-            self.saved = await self.app.ask(self.create, metadata)
+            self.saved = await self.app.change(self.create, metadata)
             return
         wanted = {name: text for name, text in texts.items() if text != self.start[name]}
         now = await self.app.ask(fetch, client, self.obj)
         if any(values_in(now, name)[:1] != values_in(self.obj, name)[:1] for name in wanted):
             raise ValueError(NOT_NOW)
         patches = patches_of(self.obj, wanted)
-        self.saved = await self.app.ask(update, client, self.obj, patches) if patches else now
+        self.saved = await self.app.change(update, client, self.obj, patches) if patches else now
 
 
 class Confirmation(Editor):
@@ -162,7 +163,7 @@ class Confirmation(Editor):
     BINDINGS = [Binding("ctrl+s", "save", "Delete", priority=True)]
     WORD = "delete"
 
-    def __init__(self, title: str, text: str, do: Callable[[], Any]):
+    def __init__(self, title: str, text: str, do: Callable[[], Awaitable[Any]]):
         super().__init__(title, f"{text}\n\nType {self.WORD} and press enter to go on.")
         self.do = do
 
@@ -172,7 +173,7 @@ class Confirmation(Editor):
     async def save(self) -> None:
         if self.query_one(Input).value.strip().lower() != self.WORD:
             raise ValueError(f"Type {self.WORD}, or press escape to leave it as it is.")
-        await self.app.ask(self.do)
+        await self.app.change(self.do)
 
 
 class ManageList(FormList):
@@ -254,7 +255,7 @@ class ManageScreen(ServerScreen):
         if done:
             self.action_reload()
 
-    def change(self, function: Callable[..., Any], *args: Any) -> None:
+    def change(self, function: Callable[..., Awaitable[Any]], *args: Any) -> None:
         """Do something, and show how it is after it."""
 
         async def do() -> None:
@@ -265,10 +266,10 @@ class ManageScreen(ServerScreen):
         self.run_worker(do(), group="change")
 
 
-async def attempt(screen: ServerScreen, function: Callable[..., Any], *args: Any, done: str = "") -> bool:
+async def attempt(screen: ServerScreen, function: Callable[..., Awaitable[Any]], *args: Any, done: str = "") -> bool:
     """Do a change that has no window of its own to say what went wrong."""
     try:
-        await screen.app.ask(function, *args)
+        await screen.app.change(function, *args)
     except LoginEnded:
         screen.notify("Your login ran out, so this was not done.", severity="error")
         return False

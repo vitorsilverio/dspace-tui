@@ -22,6 +22,7 @@ from textual.widgets import Static
 from dspace_tui import images
 from dspace_tui import objects
 from dspace_tui.connection import ServerProblem
+from dspace_tui.connection import every
 from dspace_tui.details import Details
 from dspace_tui.dialogs import Choice
 from dspace_tui.dialogs import Finder
@@ -31,12 +32,12 @@ from dspace_tui.images import Picture
 from dspace_tui.manage import allowed
 from dspace_tui.manage import attempt
 from dspace_tui.metadata import MetadataScreen
+from dspace_tui.motion import meter
 from dspace_tui.policies import PermissionsScreen
 from dspace_tui.widgets import QUIET
 from dspace_tui.widgets import ServerList
 from dspace_tui.widgets import ServerScreen
 from dspace_tui.widgets import TopBar
-from dspace_tui.widgets import meter
 
 # What someone may do with an item, by the feature of the server that allows it
 MANAGE = {
@@ -155,12 +156,13 @@ class ItemScreen(ServerScreen):
             with suppress(ServerProblem):
                 self.query_one("#thumbnail", Picture).show(await self.app.ask(self.find_thumbnail))
 
-    def find_thumbnail(self) -> Any:
-        thumbnail = self.client.get_item_thumbnail(self.item)
+    async def find_thumbnail(self) -> Any:
+        thumbnail = await self.client.get_item_thumbnail(self.item)
         # It is small when the repository made it, but someone can upload anything as a thumbnail
         if thumbnail is None or (thumbnail.sizeBytes or 0) > images.MOST_BYTES:
             return None
-        return images.read(self.client.get_bitstream_content(thumbnail))
+        content = await self.client.get_bitstream_content(thumbnail)
+        return await asyncio.to_thread(images.read, content)
 
     async def load_item(self) -> None:
         if item := await self.fill(self.query_one("#item"), self.client.get_item, self.item):
@@ -174,14 +176,14 @@ class ItemScreen(ServerScreen):
         if files is not None:
             widget.show(files)
 
-    def find_files(self) -> list[DSpaceBitstream]:
+    async def find_files(self) -> list[DSpaceBitstream]:
         client = self.client
         return [
             file
-            for bundle in client.iterate(client.get_item_bundles(self.item, size=100))
+            for bundle in await every(client, client.get_item_bundles(self.item, size=100))
             # The other bundles have what the repository made or keeps, such as thumbnails and the license
             if bundle.name == "ORIGINAL"
-            for file in client.iterate(client.get_bundle_bitstreams(bundle, size=100))
+            for file in await every(client, client.get_bundle_bitstreams(bundle, size=100))
         ]
 
     async def load_place(self) -> None:
@@ -280,9 +282,9 @@ class ItemScreen(ServerScreen):
         self.run_worker(work(), group="change")
 
     def move(self) -> None:
-        def find(text: str) -> list[DSpaceObject]:
-            here = self.client.get_item_owning_collection(self.item)
-            page = self.client.find_authorized_collections(CollectionAction.SUBMIT, query=text or None, size=50)
+        async def find(text: str) -> list[DSpaceObject]:
+            here = await self.client.get_item_owning_collection(self.item)
+            page = await self.client.find_authorized_collections(CollectionAction.SUBMIT, query=text or None, size=50)
             return [collection for collection in page.objects if here is None or collection.uuid != here.uuid]
 
         def chosen(collection: DSpaceObject | None) -> None:
@@ -305,7 +307,8 @@ class ItemScreen(ServerScreen):
         going = [(file, self.app.downloads[file.uuid]) for file in files.files if file.uuid in self.app.downloads]
         done = sum(download.done for _, download in going)
         size = sum(file.sizeBytes or 0 for file, _ in going)
-        progress = Content.assemble(meter(self, min(done / size, 1) if size else 0, 10), f" {objects.file_size(done)}")
+        bar = meter(self, min(done / size, 1) if size else 0, 10, is_moving=True)
+        progress = Content.assemble(bar, f" {objects.file_size(done)}")
         files.border_subtitle = progress if going else ""
 
 

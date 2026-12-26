@@ -1,10 +1,11 @@
 """Who may do what with an object, and until when."""
 
+from collections.abc import Awaitable
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 
-from dspace import DSpaceClient
+from dspace import AsyncDSpaceClient
 from dspace import DSpaceObject
 from dspace import DSpaceResourcePolicy
 from dspace import MetadataPatch
@@ -17,6 +18,8 @@ from textual.widgets import Input
 from textual.widgets import Select
 
 from dspace_tui import objects
+from dspace_tui.connection import every
+from dspace_tui.connection import none_failed
 from dspace_tui.connection import together
 from dspace_tui.dialogs import Choice
 from dspace_tui.dialogs import Editor
@@ -67,31 +70,30 @@ class Resource:
     permissions: list[Permission]
 
 
-def who_has(client: DSpaceClient, policy: DSpaceResourcePolicy) -> str:
-    if group := client.get_policy_group(policy):
+async def who_has(client: AsyncDSpaceClient, policy: DSpaceResourcePolicy) -> str:
+    if group := await client.get_policy_group(policy):
         return objects.one_line(group.name)
-    person = client.get_policy_eperson(policy)
+    person = await client.get_policy_eperson(policy)
     return (objects.one_line(person.name) or objects.one_line(person.email)) if person else "Nobody"
 
 
-def find_permissions(client: DSpaceClient, obj: DSpaceObject) -> list[Resource]:
-    """The permissions of an object, and of the files when it is an item. For use in the background."""
+async def find_permissions(client: AsyncDSpaceClient, obj: DSpaceObject) -> list[Resource]:
+    """The permissions of an object, and of the files when it is an item."""
     found: list[tuple[str, DSpaceObject]] = [(f"This {'file' if obj.type == 'bitstream' else obj.type}", obj)]
     if obj.type == "item":
-        for bundle in client.iterate(client.get_item_bundles(obj, size=100)):
+        bundles = await every(client, client.get_item_bundles(obj, size=100))
+        contents = await together(lambda one: every(client, client.get_bundle_bitstreams(one, size=100)), bundles)
+        for bundle, files in zip(bundles, none_failed(contents), strict=True):
             name = objects.one_line(bundle.name)
             found.append((f"Group of files {name}", bundle))
-            for file in client.iterate(client.get_bundle_bitstreams(bundle, size=100)):
+            for file in files:
                 found.append((f"{name} / {objects.one_line(file.name)}", file))
 
-    def permissions(one: tuple[str, DSpaceObject]) -> list[Permission]:
-        policies = client.iterate(client.get_resource_policies(one[1], size=100))
-        return [Permission(policy, who_has(client, policy)) for policy in policies]
+    async def permissions(one: tuple[str, DSpaceObject]) -> list[Permission]:
+        policies = await every(client, client.get_resource_policies(one[1], size=100))
+        return [Permission(policy, await who_has(client, policy)) for policy in policies]
 
-    answers = together(permissions, found)
-    for answer in answers:
-        if isinstance(answer, Exception):
-            raise answer
+    answers = none_failed(await together(permissions, found))
     return [Resource(label, one, answer) for (label, one), answer in zip(found, answers, strict=True)]
 
 
@@ -110,7 +112,7 @@ class PermissionEditor(Editor):
         who: str,
         actions: dict[str, str],
         policy: DSpaceResourcePolicy | None,
-        send: Callable[[DSpaceClient, str, date | None, date | None], object],
+        send: Callable[[AsyncDSpaceClient, str, date | None, date | None], Awaitable[object]],
     ):
         super().__init__(who, "Without days, it is for always.")
         self.actions = actions
@@ -149,7 +151,7 @@ class PermissionEditor(Editor):
         first, last = read_day(start), read_day(end)
         if first and last and last < first:
             raise ValueError("It would end before it starts.")
-        await self.app.ask(self.send, self.app.client, action, first, last)
+        await self.app.change(self.send, self.app.client, action, first, last)
 
 
 class PermissionsScreen(ManageScreen):
@@ -206,7 +208,7 @@ class PermissionsScreen(ManageScreen):
     def edit(self, resource: Resource, permission: Permission) -> None:
         policy = permission.policy
 
-        def send(client: DSpaceClient, action: str, first: date | None, last: date | None) -> None:
+        async def send(client: AsyncDSpaceClient, action: str, first: date | None, last: date | None) -> None:
             patches = []
             wanted = {"action": action, "startDate": first, "endDate": last}
             for name, new in wanted.items():
@@ -219,7 +221,7 @@ class PermissionsScreen(ManageScreen):
                     operation = PatchOperation.REPLACE if old else PatchOperation.ADD
                     patches.append(MetadataPatch(op=operation, path=f"/{name}", value=str(new)))
             if patches:
-                client.update_resource_policy(policy, patches)
+                await client.update_resource_policy(policy, patches)
 
         actions = self.actions_for(resource, policy.action)
         self.app.push_screen(PermissionEditor(permission.who, actions, policy, send), self.reload_after)
@@ -251,16 +253,16 @@ class PermissionsScreen(ManageScreen):
         choices = {"group": "A group of people, or everyone", "person": "One person"}
         self.app.push_screen(Choice(f"New permission: {resource.label}", choices), find)
 
-    def find_groups(self, text: str) -> list[DSpaceObject]:
+    async def find_groups(self, text: str) -> list[DSpaceObject]:
         # Without a text it finds all. The administrators of a collection can search the groups, but not list them
-        return self.client.find_eperson_groups(text, size=50).objects
+        return (await self.client.find_eperson_groups(text, size=50)).objects
 
-    def find_people(self, text: str) -> list[DSpaceObject]:
-        return self.client.find_epeople(text, size=50).objects
+    async def find_people(self, text: str) -> list[DSpaceObject]:
+        return (await self.client.find_epeople(text, size=50)).objects
 
     def give(self, resource: Resource, who: DSpaceObject) -> None:
-        def send(client: DSpaceClient, action: str, first: date | None, last: date | None) -> None:
-            client.create_resource_policy(
+        async def send(client: AsyncDSpaceClient, action: str, first: date | None, last: date | None) -> None:
+            await client.create_resource_policy(
                 resource.obj,
                 PolicyAction(action),
                 **{"group" if who.type == "group" else "eperson": who},

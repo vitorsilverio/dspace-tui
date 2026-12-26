@@ -2,6 +2,7 @@
 
 import asyncio
 import re
+from collections.abc import Awaitable
 from collections.abc import Callable
 from datetime import date
 from pathlib import Path
@@ -32,10 +33,13 @@ from dspace_tui import fields
 from dspace_tui import objects
 from dspace_tui.connection import ServerProblem
 from dspace_tui.connection import Upload
+from dspace_tui.connection import none_failed
+from dspace_tui.connection import together
 from dspace_tui.dialogs import Choice
 from dspace_tui.dialogs import Editor
 from dspace_tui.dialogs import FileChooser
 from dspace_tui.dialogs import Question
+from dspace_tui.motion import uploading
 from dspace_tui.rows import FormList
 from dspace_tui.rows import Row
 from dspace_tui.session import Session
@@ -133,20 +137,26 @@ class SubmissionScreen(ServerScreen):
             self.submission, self.steps, self.forms, self.collection, self.sent_back = answer
             self.show()
 
-    def find(self) -> tuple[Submission, list[SubmissionSection], dict[str, SubmissionForm], DSpaceCollection, str]:
+    async def find(
+        self,
+    ) -> tuple[Submission, list[SubmissionSection], dict[str, SubmissionForm], DSpaceCollection, str]:
         """Everything that the form needs, from the server."""
         client = self.client
         get = client.get_submission if self.phase == "submission" else client.get_workflow_item
-        submission = get(self.submission.id)
-        steps = client.get_submission_definition(submission.embedded["submissionDefinition"]["id"]).sections
-        forms = {
-            step.id: client.get_submission_form(step.id) for step in steps if step.sectionType == "submission-form"
-        }
-        history = objects.values(client.get_submission_item(submission), "dc.description.provenance")
+        submission = await get(self.submission.id)
+        definition, item, collection = await asyncio.gather(
+            client.get_submission_definition(submission.embedded["submissionDefinition"]["id"]),
+            client.get_submission_item(submission),
+            client.get_submission_collection(submission),
+        )
+        steps = definition.sections
+        with_form = [step.id for step in steps if step.sectionType == "submission-form"]
+        forms = dict(zip(with_form, none_failed(await together(client.get_submission_form, with_form)), strict=True))
+        history = objects.values(item, "dc.description.provenance")
         # DSpace only writes down there why a reviewer sent it back
         reason = history[-1].partition("reason: ")[2] if history and "Rejected by" in history[-1] else ""
         reason = re.sub(r" on \d{4}-\d\d-\d\dT\S+ \(GMT\)$", "", reason)
-        return submission, steps, forms, client.get_submission_collection(submission), reason
+        return submission, steps, forms, collection, reason
 
     # What is on the screen
 
@@ -328,13 +338,13 @@ class SubmissionScreen(ServerScreen):
 
     # Changing it
 
-    async def save(self, function: Callable[..., Submission], *args: Any) -> None:
+    async def save(self, function: Callable[..., Awaitable[Submission]], *args: Any) -> None:
         """Do one change, after the ones before it."""
         async with self.saving:
-            self.submission = await self.app.ask(function, self.submission, *args)
+            self.submission = await self.app.change(function, self.submission, *args)
         self.show()
 
-    def change(self, function: Callable[..., Submission], *args: Any) -> None:
+    def change(self, function: Callable[..., Awaitable[Submission]], *args: Any) -> None:
         """The same, for a change that has no window to say what went wrong."""
 
         async def do() -> None:
@@ -381,13 +391,17 @@ class SubmissionScreen(ServerScreen):
         self.app.push_screen(FileChooser(), upload)
 
     async def upload(self, path: Path) -> None:
+        client = self.client
+
+        async def send(file: Upload) -> Submission:
+            # Closed here, because this goes on when the person leaves the screen
+            with file:
+                return await client.upload_submission_file(self.submission, file, path.name)
+
         async with self.saving:
             try:
-                with Upload(path) as file:
-                    self.uploading = file
-                    self.submission = await self.app.ask(
-                        self.client.upload_submission_file, self.submission, file, path.name
-                    )
+                self.uploading = Upload(path)
+                self.submission = await self.app.change(send, self.uploading)
             except (ServerProblem, OSError) as problem:
                 self.notify(str(problem), title="Not uploaded", severity="error", markup=False)
             else:
@@ -398,10 +412,8 @@ class SubmissionScreen(ServerScreen):
 
     def show_upload(self) -> None:
         """How far the upload is."""
-        text = ""
-        if file := self.uploading:
-            text = f"Uploading {file.path.name}  {file.part:.0%}"
-        self.query_one("#form").border_subtitle = Content(text)
+        file = self.uploading
+        self.query_one("#form").border_subtitle = uploading(self, file) if file else ""
 
     def change_file(self, step: SubmissionSection, file: SubmissionFile) -> None:
         self.start(self.choose_change(step, file), "file")
@@ -546,7 +558,7 @@ class SubmissionScreen(ServerScreen):
     async def send(self) -> None:
         async with self.saving:
             try:
-                in_review = await self.app.ask(self.client.submit, self.submission)
+                in_review = await self.app.change(self.client.submit, self.submission)
             except ServerProblem as problem:
                 self.notify(str(problem), title="Not sent", severity="error", markup=False)
                 self.action_reload()
