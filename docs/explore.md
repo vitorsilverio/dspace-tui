@@ -35,10 +35,18 @@ Press `/` from anywhere, type some words and press `enter`.
 
 - **Narrow by** has the filters that this repository has, with how many items each one leaves. Press `enter` to use one, and
   again on it, at the top, to take it off. **more…** brings more values.
+- `f` searches in one field, such as a title that has a word or an author that is not someone.
+- `w` chooses what to find: items, communities and collections, or everything.
 - `s` changes the order, and `x` takes off every filter.
 - `n` and `p` go to the next and previous pages.
 
 The words follow the search of DSpace, so `"coffee yields"` finds the exact words, and `coffee AND bees` needs both.
+
+Administrators have `e` for [what was found](system.md#from-a-search).
+
+### Go to an address
+Press `g` from anywhere, and type a handle, a DOI or the uuid of an item, a community or a collection. A whole address works
+too, such as the one of a page of the web interface.
 
 ## Browse from A to Z
 ![The authors, and the items of one of them](browse.png)

@@ -26,6 +26,14 @@ Press `e` on an item, a collection or a community, in its own screen or in the t
 | Run a curation task | Checks the links, the mandatory metadata and other things. Each repository has its own tasks |
 | Change who can open its files | Opens or closes the files of all the items in it, now or on a date |
 
+### From a search
+Press `e` in the [search](explore.md#search) to do something about what it found:
+
+- **Export all that was found to a spreadsheet** makes the same CSV file, only with these items. DSpace 9 and later write the
+  first 500, unless the settings of the server allow more.
+- **Who can open the files of the marked** opens or closes the files of the items that you marked, now or on a date. Press
+  `space` to mark one, and `a` to mark the whole page. The marks stay when you go to another page, and `x` takes them off.
+
 ### Change many items at once
 1. Export the metadata, and download the file.
 2. Change it in a spreadsheet. Keep the `id` column, which says what each line is about.
@@ -41,6 +49,13 @@ Whether each part of the server works, such as the database and the index of the
 ## Alert for everyone
 A message at the top of the site, such as a warning about maintenance, with a time to count down to. It is also on the home
 page of this app. DSpace has only one, so `a` changes the one that is there. To take it away, choose not to show it.
+
+## Texts of the site
+What the pages of the web interface say: the header and the news of the home page, the footer, and the agreement that people
+accept to use it. Press `enter` on one to see it in each language, `a` to write it in another one, and `del` to take one out.
+Without any, DSpace shows the text that it comes with. Before DSpace 10, only the agreement is here.
+
+People who accepted the agreement don't see it again when it changes. The app asks whether everyone has to accept the new one.
 
 ## Audit
 What was done to the content, when and by whom. To see only what was done to one thing, press `f` and paste its uuid.

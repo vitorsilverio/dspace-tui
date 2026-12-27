@@ -47,6 +47,10 @@ you write.
 The order of the lines is the order of the authors. Take a line out, and the item is not related any more. Changing the name in
 the line makes it plain text.
 
+### Who sees a value
+Where the repository lets you choose who sees a value, such as the email of a person, only a few people see it until you say
+otherwise. Press `v` on the field to choose.
+
 ### Fields with others inside
 ![An editor and where they work](groups.png)
 
@@ -72,6 +76,14 @@ Read the license of the repository and grant it, if it asks for one, and press `
 [review](reviews.md), or straight into the repository when the collection has none.
 
 If a reviewer sends it back, it is not sent again, and the reason is beside the form. Correct it and press `ctrl+s`.
+
+## Move it to another collection
+Press `m` in the form and choose the collection. What you wrote stays, but the form of the other collection can have other
+fields.
+
+## The ones that you follow
+An administrator can let a group follow the submission of someone, to see it or to help with it. The people of the group have it
+in **Submissions that you follow**, until it is sent. Some versions of DSpace 10 don't show it to them.
 
 ## Delete one
 Press `del` on a submission that you have not sent. Its files go with it, and there is no way to get them back.
