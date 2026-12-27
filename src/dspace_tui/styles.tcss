@@ -70,6 +70,9 @@ Input.box:focus { background-tint: $background 0%; }
 #case { width: 2fr; }
 #case #preview { width: 1fr; height: 1fr; }
 
+#values, #terms { width: 2fr; }
+#found { width: 3fr; }
+
 /* Communities */
 #tree { width: 2fr; background: $background; }
 #selected { width: 3fr; }

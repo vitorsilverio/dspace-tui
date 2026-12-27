@@ -4,12 +4,14 @@ import asyncio
 import re
 from collections.abc import Awaitable
 from collections.abc import Callable
+from contextlib import suppress
 from datetime import date
 from pathlib import Path
 from typing import Any
 
 from dspace import AccessCondition
 from dspace import AccessConditionOption
+from dspace import DSpaceApiError
 from dspace import DSpaceCollection
 from dspace import DSpaceObject
 from dspace import FormField
@@ -32,6 +34,7 @@ from textual.widgets import OptionList
 from textual.widgets import Static
 
 from dspace_tui import fields
+from dspace_tui import grouped
 from dspace_tui import notify
 from dspace_tui import objects
 from dspace_tui.commons import choose_license
@@ -163,6 +166,11 @@ class SubmissionScreen(ServerScreen):
         steps = definition.sections
         with_form = [step.id for step in steps if step.sectionType == "submission-form"]
         forms = {name: await self.find_form(name) for name in with_form}
+        for name, form in list(forms.items()) if grouped.knows_groups(client.api_info.dspaceVersion) else ():
+            for field in filter(grouped.is_group, form.fields):
+                # A field whose form is not in the settings of the server stays as one that can't be changed here
+                with suppress(DSpaceApiError):
+                    forms[grouped.name_of_form(name, field)] = await self.find_form(grouped.name_of_form(name, field))
         if any(step.sectionType == "coarnotify" for step in steps):
             self.services = await self.find_services()
         history = objects.values(item, "dc.description.provenance")
@@ -279,12 +287,16 @@ class SubmissionScreen(ServerScreen):
             if mode == "hidden" or not fields.is_for(field, types):
                 continue
             values = fields.values_of(field, content)
+            inside = self.fields_inside(step, field)
             text = "; ".join(objects.one_line(line) for line in fields.lines_of(field, values))
+            if inside:
+                text = grouped.text_of(field, inside, grouped.entries_of(field, inside, content))
             if fields.takes_items(field) and not field.selectableMetadata:
                 name = f"relation.{field.selectableRelationship.relationshipType}"
                 count = len((self.item.metadata or {}).get(name, []))
                 text = "" if not count else "1 item" if count == 1 else f"{count:,} items"
-            problems = [self.problem(f"/sections/{step.id}/{option.metadata}") for option in field.selectableMetadata]
+            names = [option.metadata for one in (field, *inside) for option in one.selectableMetadata]
+            problems = [self.problem(f"/sections/{step.id}/{name}") for name in names]
             row = {
                 "label": fields.name(field),
                 "value": text,
@@ -292,12 +304,17 @@ class SubmissionScreen(ServerScreen):
                 "help": objects.one_line(field.hints),
                 "mandatory": field.mandatory,
             }
-            if fields.only_on_the_web(field, values):
+            if fields.only_on_the_web(field, values) or (grouped.is_group(field) and not inside):
                 row["help"] = f"{row['help']} {ON_THE_WEB}.".strip()
             elif can_change and mode != "readonly":
                 row["open"] = lambda field=field, values=values: self.edit(step, field, values)
             rows.append(Row(**row))
         return rows
+
+    def fields_inside(self, step: SubmissionSection, field: FormField) -> list[FormField]:
+        """The fields that a field has inside, which only a few have."""
+        form = self.forms.get(grouped.name_of_form(step.id, field)) if grouped.is_group(field) else None
+        return grouped.fields_inside(form) if form else []
 
     def file_rows(self, step: SubmissionSection, content: dict, can_change: bool) -> list[Row]:
         rows = []
@@ -456,7 +473,11 @@ class SubmissionScreen(ServerScreen):
             if patches:
                 await self.save(self.client.patch_submission, patches)
 
-        self.app.push_screen(fields.editor(field, values, send))
+        if inside := self.fields_inside(step, field):
+            entries = grouped.entries_of(field, inside, self.submission.sections.get(step.id) or {})
+            self.app.push_screen(grouped.GroupEditor(field, inside, entries, send))
+        else:
+            self.app.push_screen(fields.editor(field, values, send))
 
     def edit_items(self, step: SubmissionSection, field: FormField, values: fields.Values) -> None:
         """A field whose values can be other items."""
@@ -542,7 +563,11 @@ class SubmissionScreen(ServerScreen):
             self.notify(str(problem), severity="error", markup=False)
             return
         content = self.submission.sections.get(step.id) or {}
-        choices = {f"field {place}": f"{fields.name(field)}…" for place, field in enumerate(form.fields)}
+        choices = {
+            f"field {place}": f"{fields.name(field)}…"
+            for place, field in enumerate(form.fields)
+            if not grouped.is_group(field)
+        }
         choices["access"] = "Who can open it…"
         # Before DSpace 8 a submission can't have one
         if "primary" in content:

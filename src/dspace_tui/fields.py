@@ -62,14 +62,10 @@ def takes_items(field: FormField) -> bool:
 
 
 def only_on_the_web(field: FormField, values: Values) -> bool:
-    """Whether this app can't fill it in, because it has forms inside, or items beside several kinds of value."""
+    """Whether this app can't fill it in, because it has items beside several kinds of value."""
     if takes_items(field):
         return False
-    return (
-        not field.selectableMetadata
-        or "group" in field.input.get("type", "")
-        or any(is_virtual(value) for found in values.values() for value in found)
-    )
+    return not field.selectableMetadata or any(is_virtual(value) for found in values.values() for value in found)
 
 
 def values_of(field: FormField, section: dict) -> Values:

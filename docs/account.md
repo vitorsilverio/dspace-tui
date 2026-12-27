@@ -28,8 +28,8 @@ and choose **Act as someone else**, or press `o` in the page of the person, in *
 
 ![Acting as someone else](acting.png)
 
-Their name stays at the top, and the tabs, the keys and the submissions are theirs. It is not a rehearsal: what you submit,
-review, change or delete is saved in the repository as done by them. Press `ctrl+b` to go back to be you.
+Their name stays at the top with the way back, and the tabs, the keys and the submissions are theirs. It is not a rehearsal:
+what you submit, review, change or delete is saved in the repository as done by them. Press `ctrl+b` to go back to be you.
 
 The option is only there when the repository allows it, with `webui.user.assumelogin` in its configuration, and nobody can act
 as another administrator. Nothing in the app needs it: with your own account you have everything that you may do.

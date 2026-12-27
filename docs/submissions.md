@@ -47,6 +47,13 @@ you write.
 The order of the lines is the order of the authors. Take a line out, and the item is not related any more. Changing the name in
 the line makes it plain text.
 
+### Fields with others inside
+![An editor and where they work](groups.png)
+
+Since DSpace 10, a field can have others inside, such as the editors with where each one works. Press `enter` on the field, and
+then on **+ Add one** or on one that is there. Fill in what you know of it and press `ctrl+s` to go back to the list, where
+`shift+up` and `shift+down` change the order and `del` takes one out. The list goes to the server when you press `ctrl+s` there.
+
 ## Add files
 Press `u` and type the path of the file, or choose it in the tree. Then press `enter` on a file to describe it, choose which one
 opens first, or say who can open it: everyone, everyone from a day on (an embargo), everyone until a day, or only
@@ -70,5 +77,5 @@ If a reviewer sends it back, it is not sent again, and the reason is beside the 
 Press `del` on a submission that you have not sent. Its files go with it, and there is no way to get them back.
 
 ## Only in the web interface
-A few repositories have parts that are marked like this, such as fields with other fields inside. The submission is the same
-one, so you can do that part there and come back.
+A few repositories have parts that are marked like this. The submission is the same one, so you can do that part there and come
+back.

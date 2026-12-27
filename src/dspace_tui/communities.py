@@ -20,6 +20,7 @@ from dspace_tui import batch
 from dspace_tui import images
 from dspace_tui import objects
 from dspace_tui import roles
+from dspace_tui.browse import choose_list
 from dspace_tui.checkup import CheckupScreen
 from dspace_tui.connection import ServerProblem
 from dspace_tui.connection import every
@@ -72,6 +73,7 @@ class CommunitiesScreen(ServerScreen):
     AUTO_FOCUS = "#tree"
     BINDINGS = [
         Binding("f", "find_inside", "Search inside"),
+        Binding("b", "browse", "Browse"),
         Binding("e", "manage", "Manage"),
         Binding("t", "statistics", "Statistics"),
         Binding("o", "browser", "Browser"),
@@ -262,6 +264,9 @@ class CommunitiesScreen(ServerScreen):
     def action_find_inside(self) -> None:
         if self.current:
             self.app.find_in(self.current)
+
+    def action_browse(self) -> None:
+        self.start(choose_list(self, self.current), "lists")
 
     def action_statistics(self) -> None:
         if self.current:

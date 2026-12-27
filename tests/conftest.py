@@ -19,6 +19,7 @@ from urllib.parse import parse_qs
 from urllib.parse import quote
 from urllib.parse import urlsplit
 
+import browsing
 import entities
 import jwt
 import pytest
@@ -311,6 +312,7 @@ def server() -> Iterator[FakeDSpace]:
                 or fake.administering.answer("GET", path, parse_qs(query), b"")
                 or fake.depositing.answer("GET", path, parse_qs(query), b"")
                 or fake.managing.answer("GET", path, parse_qs(query), b"")
+                or browsing.answer(fake.items, path, parse_qs(query))
                 or fake.replies.get(path)
                 or (404, b"Not found")
             )

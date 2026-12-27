@@ -16,6 +16,7 @@ from textual.widgets import Footer
 from textual.widgets import Input
 
 from dspace_tui import objects
+from dspace_tui.browse import choose_list
 from dspace_tui.connection import ServerProblem
 from dspace_tui.details import Details
 from dspace_tui.dialogs import Choice
@@ -50,6 +51,7 @@ class SearchScreen(ServerScreen):
     AUTO_FOCUS = "#query"
     BINDINGS = [
         Binding("s", "sort", "Sort"),
+        Binding("b", "browse", "Browse"),
         Binding("x", "clear", "Clear"),
         Binding("escape", "results", "Results", show=False),
     ]
@@ -232,6 +234,9 @@ class SearchScreen(ServerScreen):
         highlighted = widget.highlighted
         self.show_filters()
         widget.highlighted = highlighted
+
+    def action_browse(self) -> None:
+        self.start(choose_list(self, self.scope), "lists")
 
     def action_results(self) -> None:
         self.query_one("#results").focus()

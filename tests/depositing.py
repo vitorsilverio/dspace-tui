@@ -223,6 +223,13 @@ class Depositing:
             case "GET", "config/submissionforms/describe" if self.mixed_up:
                 self.mixed_up -= 1
                 return 200, {"id": "other", "name": "other", "rows": [{"fields": [form_field("Wrong", "dc.wrong")]}]}
+            case "GET", "config/submissionforms/describe-dc-contributor-editor":
+                inside = [
+                    form_field("Editor", "dc.contributor.editor"),
+                    form_field("Affiliation", "oairecerif.editor.affiliation", repeatable=True),
+                    form_field("Role", "local.role", kind="dropdown", vocabulary="types"),
+                ]
+                return 200, {"id": "describe-dc-contributor-editor", "name": "x", "rows": [{"fields": inside}]}
             case "GET", "config/submissionforms/describe":
                 return 200, {"id": "describe", "name": "describe", "rows": [{"fields": [one]} for one in self.fields]}
             case "GET", "config/submissionuploads/upload":

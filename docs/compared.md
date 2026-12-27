@@ -11,6 +11,7 @@ What you see also depends on your repository, and on what your account may do.
 | --- | --- |
 | Home page, with the recent submissions | Home |
 | Search, with filters and sorting | Search |
+| Browse everything by author, subject, title, date and the other indexes | b, on the home page, in the search and in the tree |
 | Communities and collections, as a tree and each on its page | Communities |
 | The page of an item, with its files, versions, related items and state | Enter, on any item |
 | Download a file | d, on an item |
@@ -22,6 +23,7 @@ What you see also depends on your repository, and on what your account may do.
 | Connect your profile with ORCID | l > Your researcher profile |
 | Your submissions and reviews | My DSpace |
 | Start, fill in, send and delete a submission | My DSpace |
+| Fields of a submission with other fields inside | My DSpace |
 | Start a submission from another service | i, in My DSpace |
 | Take, approve, reject, rate, edit and give back a review | My DSpace |
 | The submissions and reviews of everyone | Administration > Waiting submissions |
@@ -54,8 +56,6 @@ What you see also depends on your repository, and on what your account may do.
 ## What is still to come
 | In the web interface | Version |
 | --- | --- |
-| Browse everything by author, subject, title, date and the other indexes | 0.14.0 |
-| Fields of a submission with other fields inside | 0.14.0 |
 | Search for a value in a field, such as a title that starts with a word | 0.15.0 |
 | Search that also finds communities and collections | 0.15.0 |
 | Open something by its handle, DOI or uuid | 0.15.0 |

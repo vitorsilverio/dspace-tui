@@ -37,7 +37,7 @@ signs = ["folder shared/object-collection"]
 
 [[function]]
 name = "Browse everything by author, subject, title, date and the other indexes"
-version = "0.14.0"
+where = "b, on the home page, in the search and in the tree"
 signs = [
     "page /browse", "page /browse/:id", "page /collections/:id/browse/:id", "page /communities/:id/browse/:id",
     "menu browse.menu.ts", "menu browse_global", "menu browse_global_by_*", "folder browse-by", "folder shared/browse-by",
@@ -181,7 +181,7 @@ signs = [
 
 [[function]]
 name = "Fields of a submission with other fields inside"
-version = "0.14.0"
+where = "My DSpace"
 signs = ["folder shared/ds-select"]
 
 [[function]]
