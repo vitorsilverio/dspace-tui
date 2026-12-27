@@ -93,7 +93,7 @@ class Managing:
                 else "collections"
                 if "Authorized" in path
                 else "mappedCollections"
-                if "mapped" in path
+                if "mappedCollections" in path
                 else path.rsplit("/", 1)[1]
             )
             return self.a_list(name, self.lists[path])

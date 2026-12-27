@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import Iterator
 from contextlib import suppress
 from functools import partial
+from typing import Any
 
 from dspace import DSpaceObject
 from rich.text import Text
@@ -16,6 +17,7 @@ from textual.widgets import Tree
 from textual.widgets.tree import TreeNode
 
 from dspace_tui import batch
+from dspace_tui import images
 from dspace_tui import objects
 from dspace_tui import roles
 from dspace_tui.checkup import CheckupScreen
@@ -24,16 +26,21 @@ from dspace_tui.connection import every
 from dspace_tui.details import Details
 from dspace_tui.dialogs import Choice
 from dspace_tui.harvest import HarvestScreen
+from dspace_tui.images import Picture
+from dspace_tui.logo import change_logo
+from dspace_tui.logo import find_logo
 from dspace_tui.manage import COLLECTION
 from dspace_tui.manage import COMMUNITY
 from dspace_tui.manage import Confirmation
 from dspace_tui.manage import ObjectEditor
 from dspace_tui.manage import allowed
+from dspace_tui.mapping import MappedItemsScreen
 from dspace_tui.metadata import MetadataScreen
 from dspace_tui.motion import moves
 from dspace_tui.motion import spinner
 from dspace_tui.policies import PermissionsScreen
 from dspace_tui.statistics import StatisticsScreen
+from dspace_tui.template import TemplateScreen
 from dspace_tui.waiting import WaitingScreen
 from dspace_tui.widgets import ResultList
 from dspace_tui.widgets import ServerScreen
@@ -47,6 +54,9 @@ MANAGE = {
     "top": "New community at the top…",
     "canEditMetadata": "Edit it…",
     "metadata": "All its metadata…",
+    "logo": "Logo…",
+    "template": "What new items start with…",
+    "canManageMappings": "Items of other collections in it…",
     "canManagePolicies": "Permissions…",
     "roles": "Roles: administrators, reviewers…",
     "waiting": "What waits to enter it…",
@@ -92,7 +102,9 @@ class CommunitiesScreen(ServerScreen):
             tree.guide_depth = 3
             yield tree
             with Vertical(id="selected"):
-                yield Details(id="about", classes="box")
+                with Horizontal(id="who"):
+                    yield Details(id="about", classes="box")
+                    yield Picture(id="logo")
                 yield ResultList(id="inside", classes="box")
         yield Footer()
 
@@ -197,6 +209,7 @@ class CommunitiesScreen(ServerScreen):
     def on_tree_node_highlighted(self, event: Tree.NodeHighlighted) -> None:
         self.query_one("#about", Details).show(event.node.data)
         self.start(self.load_permissions(event.node.data), "permissions")
+        self.start(self.load_logo(event.node.data), "logo")
         if event.node.data:
             self.start(self.load_items(event.node.data), "items")
 
@@ -223,6 +236,21 @@ class CommunitiesScreen(ServerScreen):
         if found:
             items = [hit.object for hit in found.hits]
             widget.show(items, page, self.SIZE, found.page.totalElements, "No items here yet.")
+
+    async def load_logo(self, obj: DSpaceObject | None) -> None:
+        widget = self.query_one("#logo", Picture)
+        widget.show(None)
+        if obj is None or not images.available():
+            return
+        await asyncio.sleep(self.PAUSE)
+
+        async def find() -> Any:
+            logo = await find_logo(self.client, obj)
+            return await images.fetch(self.client, logo)
+
+        # Most have none, so nothing says that it is loading or that it failed
+        with suppress(ServerProblem):
+            widget.show(await self.app.ask(find))
 
     def on_result_list_page_turned(self, event: ResultList.PageTurned) -> None:
         if self.current:
@@ -267,7 +295,8 @@ class CommunitiesScreen(ServerScreen):
 
     def action_manage(self) -> None:
         obj = self.current
-        may = self.may | ({"metadata"} if "canEditMetadata" in self.may else set())
+        may = self.may | ({"metadata", "logo"} if "canEditMetadata" in self.may else set())
+        may |= {"template"} if obj and obj.type == "collection" and "canEditMetadata" in self.may else set()
         may |= {"roles"} if obj and roles.roles_of(obj, self.may) else set()
         may |= {"harvest"} if obj and obj.type == "collection" and "administratorOf" in self.may else set()
         may |= {"top"} if self.is_administrator else set()
@@ -297,6 +326,12 @@ class CommunitiesScreen(ServerScreen):
             case "metadata":
                 screen = MetadataScreen(obj, "communities")
                 self.app.push_screen(screen, lambda _: self.renew(node, screen.obj))
+            case "logo":
+                self.start(change_logo(self, obj, lambda: self.start(self.load_logo(self.current), "logo")), "choose")
+            case "template":
+                self.app.push_screen(TemplateScreen(obj, "communities"))
+            case "canManageMappings":
+                self.app.push_screen(MappedItemsScreen(obj, "communities"), lambda _: self.action_reload())
             case "canManagePolicies":
                 self.app.push_screen(PermissionsScreen(obj, "communities"))
             case "roles":

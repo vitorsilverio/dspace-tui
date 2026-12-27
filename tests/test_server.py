@@ -16,8 +16,11 @@ from dspace import MetadataPatch
 from dspace.content import CollectionAction
 from dspace.dspace_objects import EndpointGroup
 
+from dspace_tui.logo import change_logo
+from dspace_tui.mapping import MappedItemsScreen
 from dspace_tui.quality import EventsScreen
 from dspace_tui.submission import SubmissionScreen
+from dspace_tui.template import TemplateScreen
 
 # In one process, because the tests share what is on the server
 pytestmark = [pytest.mark.server, pytest.mark.xdist_group("server")]
@@ -1176,3 +1179,190 @@ async def test_searches_in_one_kind_of_item(terminal, ice):
         assert "1-1 of 1" in here.text and "Institute of Ice" in here.text
         await here.press("s")
         assert "Founding date" in here.text
+
+
+# Versions, relationships, other collections, logos and item templates
+
+
+async def open_the_item(here, item) -> None:
+    here.app.open_item(item)
+    await here.settle()
+
+
+async def test_a_new_version(terminal, admin, studies):
+    first = admin.create_item({"dc.title": "Dunes", "dc.date.issued": "2020", "dc.type": "Article"}, studies[None])
+    async with terminal(SERVER, size=(150, 60)) as here:
+        await log_in(here, "admin@example.org", "admin")
+        await open_the_item(here, first)
+        await choose(here, "Versions")
+        assert "This item has only one version." in here.text
+        await here.press("a")
+        await here.type("With new tables")
+        await here.press("enter")
+        draft = here.app.screen
+        assert isinstance(draft, SubmissionScreen)
+        submission = admin.fill_submission(draft.submission, {"dc.title": "Dunes, with tables"})
+        await here.press("escape")
+        assert "not in the repository yet" in here.text
+        # Only one at a time
+        assert "New version" not in here.text
+        await here.point("#form", "Version 2")
+        await here.press("enter", "enter")
+        assert isinstance(here.app.screen, SubmissionScreen)
+
+        admin.upload_submission_file(submission, b"a table", name="table.txt")
+        admin.submit(admin.accept_submission_license(admin.get_submission(submission)))
+        await here.press("escape", "r")
+        assert "the newest · With new tables" in here.text
+        assert "not in the repository yet" not in here.text
+        assert "New version" in here.text
+        await here.press("escape")
+        assert "1. There is a newer one, 2" in here.text
+
+        await here.press("v")
+        await here.point("#form", "Version 2")
+        await here.press("enter", "enter")
+        assert "Dunes, with tables" in here.text and "2, the newest" in here.text
+        await here.press("v")
+        await here.point("#form", "Version 1")
+        await here.press("enter")
+        await here.point("OptionList", "Say what is different")
+        await here.press("enter")
+        await here.type("As it was printed")
+        await here.press("enter")
+        assert "As it was printed" in here.text
+        # Without the newest one, the searches find the one before it
+        await here.point("#form", "Version 2")
+        await here.press("delete", "up", "enter")
+        assert here.app.screen.query("#files") or "Version 1" in here.text
+    versions = admin.get_versions(admin.get_version_history(admin.get_item_version(first))).objects
+    assert [one.version for one in versions] == [1]
+
+
+async def test_readers_see_the_versions(terminal, admin, studies):
+    first = admin.create_item({"dc.title": "Dunes", "dc.date.issued": "2020", "dc.type": "Article"}, studies[None])
+    admin.create_version(first, "Not ready")
+    async with terminal(SERVER) as here:
+        await open_the_item(here, first)
+        await here.press("v")
+        assert "Version 1" in here.text and "the newest" in here.text
+        assert "New version" not in here.text
+        assert "Not ready" not in here.text
+
+
+async def test_relates_a_person_to_a_publication(terminal, admin, studies):
+    book = admin.create_item({"dc.title": "Tides", "dspace.entity.type": "Publication"}, studies["Publication"])
+    for name in ("Moon", "Wave"):
+        names = {"dc.title": f"{name}, Ana", "person.familyName": name, "person.givenName": "Ana"}
+        admin.create_item({**names, "dspace.entity.type": "Person"}, studies["Person"])
+
+    def names() -> list[str]:
+        return [value.value for value in (admin.get_item(book).metadata or {}).get("dc.contributor.author", [])]
+
+    async with terminal(SERVER) as here:
+        await log_in(here, "admin@example.org", "admin")
+        await open_the_item(here, book)
+        await choose(here, "Related items")
+        assert "Nothing is related to this item yet." in here.text
+        for name in ("Moon", "Wave"):
+            await here.press("a")
+            await here.point("OptionList", "Authors")
+            await here.press("enter")
+            await choose_found(here, name)
+        assert names() == ["Moon, Ana", "Wave, Ana"]
+        await here.point("#form", "Wave")
+        await here.press("K")
+        assert names() == ["Wave, Ana", "Moon, Ana"]
+        await here.press("delete", "enter")
+        assert "Wave" not in here.text
+        assert sorted(names()) == ["Moon, Ana", "Wave, Ana"]
+        await here.point("#form", "Moon")
+        await here.press("delete", "down", "enter")
+        assert names() == ["Wave, Ana"]
+        await here.press("escape")
+        assert "Wave, Ana" in here.text
+
+
+async def test_shows_an_item_in_another_collection(terminal, admin, studies):
+    book = admin.create_item({"dc.title": "Maps of the dunes"}, studies[None])
+    # The server can have others with a usual name
+    shelf = admin.create_collection({"dc.title": "Shelf of the dunes"}, admin.get_collection_parent(studies[None]))
+    async with terminal(SERVER) as here:
+        await log_in(here, "admin@example.org", "admin")
+        await open_the_item(here, book)
+        await choose(here, "Other collections")
+        await here.press("a")
+        await choose_found(here, "Shelf of the dunes")
+        assert here.notices == [] and "Shelf of the dunes" in here.text
+        assert [one.uuid for one in admin.get_collection_mapped_items(shelf).objects] == [book.uuid]
+
+        await here.app.push_screen(MappedItemsScreen(shelf, "communities"))
+        await here.settle()
+        await here.point("#form", "Maps of the dunes")
+        await here.press("delete", "up", "enter")
+        assert "No items of other collections" in here.text
+        await here.press("a")
+        await choose_found(here, "Maps of the dunes")
+        assert "Maps of the dunes" in here.text
+        await here.press("escape", "r")
+        await here.point("#form", "Shelf of the dunes")
+        await here.press("delete", "up", "enter")
+        assert not admin.get_item_mapped_collections(book).objects
+
+
+async def test_finds_what_was_withdrawn(terminal, admin, studies):
+    for title in ("Lost dunes", "Hidden dunes"):
+        item = admin.create_item({"dc.title": title}, studies[None])
+        if title == "Lost dunes":
+            admin.withdraw_item(item)
+        else:
+            admin.set_item_discoverable(item, False)
+    async with terminal(SERVER) as here:
+        await log_in(here, "admin@example.org", "admin")
+        await here.press("5")
+        await here.point("#sections", "Withdrawn or hidden")
+        await find(here, "dunes")
+        await again_until(here, "Hidden dunes")
+        await again_until(here, "Lost dunes")
+        await here.point("#records", "Lost dunes")
+        await here.press("enter")
+        await choose(here, "Put it back")
+        await here.press("escape")
+        await again_until(here, "1-1 of 1")
+
+
+async def test_what_new_items_start_with(terminal, admin, studies):
+    async with terminal(SERVER) as here:
+        await log_in(here, "admin@example.org", "admin")
+        await here.app.push_screen(TemplateScreen(studies[None], "communities"))
+        await here.settle()
+        for field, value in (("dc.publisher", "Museum of the dunes"), ("dc.type", "Article")):
+            await here.press("a")
+            await here.type(f"{field}\n{value}")
+            await here.press("ctrl+s")
+        assert "Museum of the dunes" in here.text
+        submission = admin.create_submission(studies[None])
+        assert "Museum of the dunes" in str(submission.sections)
+        await here.press("x", "up", "enter")
+        assert "New items start with nothing filled in." in here.text
+        assert admin.get_collection_item_template(studies[None]) is None
+
+
+async def test_a_logo(terminal, admin, studies, tmp_path):
+    (tmp_path / "logo.png").write_bytes(PICTURE)
+    collection = studies[None]
+    async with terminal(SERVER) as here:
+        await log_in(here, "admin@example.org", "admin")
+        for _ in range(2):
+            await change_logo(here.app.screen, collection, lambda: None)
+            await here.settle()
+            if admin.get_collection_logo(collection):
+                await here.press("enter")
+            here.app.screen.query_one("Input").value = str(tmp_path / "logo.png")
+            here.app.screen.query_one("Input").focus()
+            await here.press("enter")
+            assert admin.get_bitstream_content(admin.get_collection_logo(collection)) == PICTURE
+        await change_logo(here.app.screen, collection, lambda: None)
+        await here.settle()
+        await here.press("down", "enter", "up", "enter")
+        assert admin.get_collection_logo(collection) is None

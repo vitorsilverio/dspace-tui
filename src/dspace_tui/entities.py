@@ -14,14 +14,12 @@ from weakref import WeakKeyDictionary
 from dspace import AsyncDSpaceClient
 from dspace import DSpaceApiError
 from dspace import DSpaceObject
-from textual.binding import Binding
-from textual.content import Content
 
 from dspace_tui import objects
 from dspace_tui.connection import every
 from dspace_tui.connection import none_failed
 from dspace_tui.connection import together
-from dspace_tui.rows import FormList
+from dspace_tui.rows import NameList
 from dspace_tui.rows import Row
 
 VIRTUAL = re.compile(r"virtual::(\d+)")
@@ -181,10 +179,8 @@ async def find_linked(client: AsyncDSpaceClient, authority: str, item: str) -> D
     return await client.get_item(ends[1] if ends[0] == item else ends[0])
 
 
-class RelatedList(FormList):
+class RelatedList(NameList):
     """The items that are related to another one, under what they are to it."""
-
-    BINDINGS = [Binding("enter", "select", "Open")]
 
     def show_groups(
         self, groups: list[Group], open_item: Callable[[DSpaceObject], Any], open_all: Callable[[Group], Any]
@@ -197,14 +193,3 @@ class RelatedList(FormList):
             if group.total > len(group.items) and group.words:
                 rows.append(Row("", f"All {group.total:,}…", open=lambda group=group: open_all(group)))
         self.show(rows)
-
-    def line(self, row: Row, room: int, first: bool) -> Content:
-        if row.is_heading:
-            return Content.assemble(
-                "" if first else "\n", (row.label, "bold $text-accent"), "  ", (row.value, "$foreground 60%")
-            )
-        if not row.label:
-            return Content.styled(row.value, "$foreground 60%")
-        value = Content.styled(row.value, "$foreground 60%").truncate(room // 2, ellipsis=True)
-        label = Content.styled(row.label, "bold").truncate(room - value.cell_length - 2, ellipsis=True, pad=True)
-        return Content.assemble(label, "  ", value)

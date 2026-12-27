@@ -102,6 +102,20 @@ async def test_nothing_moves_when_the_person_turned_it_off(server, terminal):
         server.ready.set()
 
 
+async def test_an_answer_that_comes_while_the_app_closes(server, terminal):
+    async with terminal(server.url) as here:
+        app = here.app
+
+    async def late() -> str:
+        return "Nobody is there to see it"
+
+    # What comes after it would look for widgets that are gone
+    with pytest.raises(asyncio.CancelledError):
+        await app.ask(late)
+    # What was changed was changed
+    assert await app.change(late) == "Nobody is there to see it"
+
+
 def test_the_light_has_a_long_tail():
     assert motion.glow(10, 10, 5) == 1
     assert 0 < motion.glow(6, 10, 5) < motion.glow(9, 10, 5)

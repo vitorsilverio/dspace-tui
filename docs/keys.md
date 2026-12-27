@@ -35,6 +35,7 @@ The footer shows the main keys of each screen. The mouse works too.
 | --- | --- |
 | `d` | Download the file |
 | `m` | All the metadata, or only the main ones |
+| `v` | Its versions, when it has more than one |
 | `t` | Its visits and downloads |
 | `o` | Open its page in the browser |
 | `y` | Copy its address |
@@ -45,9 +46,10 @@ The footer shows the main keys of each screen. The mouse works too.
 | --- | --- |
 | `e` | What you can do with the item, the community or the collection |
 | `enter` | Change what is under the cursor |
-| `a` | Add a value or a permission |
+| `a` | Add a value, a permission, a version, a related item or a collection |
+| `x` | Clear what new items start with |
 | `u` | Add a file |
-| `K` `J` or `shift+up` `shift+down` | Move a file up or down |
+| `K` `J` or `shift+up` `shift+down` | Move a file or a related item up or down |
 | `del` | Remove what is under the cursor |
 | `ctrl+s` | Save what you write |
 

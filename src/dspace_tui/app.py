@@ -39,12 +39,15 @@ from dspace_tui.item import free_path
 from dspace_tui.mine import MyDSpaceScreen
 from dspace_tui.motion import Skeleton
 from dspace_tui.profile import ProfileScreen
+from dspace_tui.review import ReviewScreen
 from dspace_tui.search import SearchScreen
 from dspace_tui.servers import ServersScreen
 from dspace_tui.session import Session
 from dspace_tui.session import read_session
 from dspace_tui.settings import DEFAULT_THEME
 from dspace_tui.settings import Settings
+from dspace_tui.submission import Submission
+from dspace_tui.submission import SubmissionScreen
 from dspace_tui.widgets import ServerScreen
 
 T = TypeVar("T")
@@ -168,6 +171,14 @@ class DSpaceTui(App[None]):
 
         It stops when the person goes somewhere else, so what changes something goes in ``change`` instead.
         """
+        answer = await self.answer(function, *args, **kwargs)
+        if not self.is_running:
+            # The app is closing. Its widgets go away before the requests are cancelled, so there is nowhere to show it
+            raise asyncio.CancelledError
+        return answer
+
+    async def answer(self, function: Callable[..., Awaitable[T]], *args: Any, **kwargs: Any) -> T:
+        """What a method of dspace-client answers, whatever the person does meanwhile."""
         session = self.session
         self.asking += 1
         try:
@@ -189,7 +200,7 @@ class DSpaceTui(App[None]):
 
     async def change(self, function: Callable[..., Awaitable[T]], *args: Any, **kwargs: Any) -> T:
         """The same for what changes something, which goes on to its end wherever the person goes."""
-        work = asyncio.create_task(self.ask(function, *args, **kwargs))
+        work = asyncio.create_task(self.answer(function, *args, **kwargs))
         # The loop only keeps a weak reference
         self.changes.add(work)
         work.add_done_callback(self.changes.discard)
@@ -298,6 +309,13 @@ class DSpaceTui(App[None]):
                 self.notify(str(problem), severity="error", markup=False)
 
         self.run_worker(follow(), group="follow", exclusive=True)
+
+    def open_submission(self, submission: Submission, come_back: Callable[[Any], Any]) -> None:
+        """Go on with something that is not in the repository yet."""
+        if submission.type == "workspaceitem":
+            self.push_screen(SubmissionScreen(submission), come_back)
+        else:
+            self.push_screen(ReviewScreen(submission, None, self.tab), come_back)
 
     def open_item(self, item: DSpaceObject) -> None:
         behind, screen = self.screen, ItemScreen(item, tab=self.tab)

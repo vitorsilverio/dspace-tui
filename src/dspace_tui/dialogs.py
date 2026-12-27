@@ -292,9 +292,13 @@ class FileChooser(ModalScreen[Path | None]):
 
     BINDINGS = [Binding("escape", "dismiss(None)", "Back")]
 
+    def __init__(self, title: str = "Add a file"):
+        super().__init__()
+        self.title_text = title
+
     def compose(self) -> ComposeResult:
         with VerticalScroll(classes="box dialog", can_focus=False) as dialog:
-            dialog.border_title = "Add a file"
+            dialog.border_title = self.title_text
             yield Input(placeholder="Its path, or choose it below", classes="box")
             yield FileTree(Path.home(), classes="box")
             yield Status(classes="message")

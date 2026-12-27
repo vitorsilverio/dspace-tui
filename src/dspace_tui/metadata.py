@@ -132,7 +132,10 @@ class ValueEditor(Editor):
                 else Metadata(value=text, language=language or None)
             )
             patch = MetadataPatch(op=PatchOperation.REPLACE, path=f"/metadata/{self.field}/{self.place}", value=value)
-        self.saved = await self.app.change(update, client, self.obj, [patch])
+        self.saved = await self.app.change(self.send, [patch])
+
+    async def send(self, patches: list[MetadataPatch]) -> DSpaceObject:
+        return await update(self.app.client, self.obj, patches)
 
 
 class MetadataList(ManageList):
@@ -160,7 +163,11 @@ class MetadataScreen(ManageScreen):
             for field, found in sorted((self.obj.metadata or {}).items())
             for place, value in enumerate(found)
         ]
-        self.show_rows(rows, "It has no metadata yet. Press a to add some.")
+        self.show_rows(rows, self.empty())
+
+    def empty(self) -> str:
+        """What to say when there is nothing."""
+        return "It has no metadata yet. Press a to add some."
 
     def row(self, field: str, place: int, value: Metadata) -> Row:
         language = objects.one_line(value.language)

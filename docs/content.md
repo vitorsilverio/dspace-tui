@@ -43,6 +43,38 @@ this day on*.
 In a collection, `DEFAULT_ITEM_READ` and `DEFAULT_BITSTREAM_READ` are for the items and files that are added from now on. The
 ones that are already there don't change.
 
+## Versions
+A new version of an item is an item of its own, with its address. The old one stays as it is, and the searches only find the
+newest. Press `v` on an item that has versions, or choose **Versions** when it has only one.
+
+![The versions of an item](versions.png)
+
+- `a` starts a new version, as a copy that you change and send like any [submission](submissions.md). Readers go on finding the
+  one before it until the new one is in the repository. The server takes one at a time.
+- `enter` opens a version, or goes on with the one that is not in the repository yet. It also lets you say what is different in
+  it, which readers see.
+- `del` deletes the item of a version. The others stay.
+
+What you see depends on the server: it can have no versions, let the submitters create them, or show the list only to
+administrators.
+
+## Related items
+In a repository with [different kinds of item](explore.md#people-projects-and-other-kinds-of-items), **Related items** has the authors, projects and everything else that
+is related to one.
+
+![The authors of a publication](relations.png)
+
+- `a` relates it to another item. The app asks how, and only finds the kinds that fit.
+- `K` and `J` change the order, such as the one of the authors.
+- `del` takes one out. The name of a person is in the publication because they are related, so the app asks whether it stays
+  there as text.
+
+## Other collections
+An item belongs to one collection, and can appear in others too. It is the same item, with one address.
+
+- **Other collections where it appears**, on an item, shows it in another one with `a` and takes it out with `del`.
+- **Items of other collections in it**, on a collection, does the same from the other side.
+
 ## The item itself
 | Choice | What happens |
 | --- | --- |
@@ -53,6 +85,9 @@ ones that are already there don't change.
 | Withdraw it | It leaves the repository, but nothing is deleted. *Put it back in the repository* undoes it |
 | Delete it | The item and its files are gone. Nobody can bring them back |
 
+The usual searches don't have what was withdrawn or hidden, not even for you. Press `5` and choose **Withdrawn or hidden** to
+find it again.
+
 ## Communities and collections
 Press `3` for the tree, and `e` on a community or a collection.
 
@@ -61,6 +96,9 @@ Press `3` for the tree, and `e` on a community or a collection.
 - **New community** and **New collection** ask for its name, descriptions and copyright. Repositories with different kinds of
   item, such as people and projects, also ask for the kind that a new collection has.
 - **Edit it** changes the same fields, and **All its metadata** any other.
+- **Logo** puts a picture in it, or removes the one that it has. With the [optional pictures](explore.md#thumbnails), it shows in the tree too.
+- **What new items start with** has values that every new submission to a collection begins with, such as its publisher. People
+  can change them. `a` adds one, and `x` clears them all.
 - **Delete it** also deletes everything inside, so the app asks you to type `delete`.
 - **Copy items from another repository** fills a collection [through OAI-PMH](integrations.md#copy-items-from-another-repository).
 - **Roles** says who [administers, submits, reads and reviews](administration.md#roles-in-a-community-or-a-collection).

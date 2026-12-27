@@ -3,6 +3,14 @@
 A terminal app to explore and manage any DSpace repository, version 7 or later. It should be as pleasant to look at and as
 quick to use as bpytop. Follow these rules whether you are a person or a coding agent.
 
+## Rule number one
+**Never touch the contracts of the backend. This interface only makes the APIs easier to use.** What the REST API of DSpace
+doesn't let someone do, the app doesn't do: no SQL, no files on the server, no changes in its configuration, no rules for the
+web server in front of it. When the API has no way, say so to the user, and offer the best that it allows.
+
+It is for administrators to control their DSpaces **without dspace-angular running**. Whatever sends them to the web interface
+is something that is still missing here. Logging in at the site of a provider, such as OpenID Connect or ORCID, is the exception.
+
 ## What it is, and what it is not
 - **For any DSpace.** Nothing may depend on how one repository is set up. Ask the server what it has, such as its search
   filters, login methods and entity types, and leave out what it doesn't have.
@@ -44,9 +52,10 @@ quick to use as bpytop. Follow these rules whether you are a person or a coding 
 | Server | `poetry run pytest -m server` | Everything on a disposable DSpace in Docker. The README says how to start it |
 
 - `tests/depositing.py` is the part of the simulated server for submissions and reviews, `tests/managing.py` the one for the
-  administration of the content, `tests/administering.py` the one for people, groups and registries, and `tests/running.py` the
-  one for scripts, statistics and the state of the server, and `tests/integrating.py` the one for the other systems. The
-  disposable DSpace has its own simulated systems, in `tests/docker/services.py`.
+  administration of the content, `tests/administering.py` the one for people, groups and registries, `tests/running.py` the one
+  for scripts, statistics and the state of the server, `tests/integrating.py` the one for the other systems, and
+  `tests/linking.py` the one for versions, relationships, item templates and logos. The disposable DSpace has its own simulated
+  systems, in `tests/docker/services.py`.
 - Test through the interface, with the keys that a person presses. See `run_test` in Textual. The tests turn off what moves,
   and `terminal(..., moving=True)` turns it on.
 - The simulated server only knows what we told it. Copy its answers from a real one, and don't call something done until it
@@ -76,6 +85,9 @@ quick to use as bpytop. Follow these rules whether you are a person or a coding 
 - `src/dspace_tui/manage.py`, `metadata.py`, `files.py` and `policies.py`: changing the content. `allowed` asks the server
   what the user may do with an object, and the menus only have that. Before a value is replaced or removed, it is read again,
   so that nobody overwrites what someone else wrote meanwhile.
+- `src/dspace_tui/versions.py`, `relating.py`, `mapping.py`, `template.py` and `logo.py`: the versions of an item, what it is
+  related to, the other collections where it appears, what new items start with, and the logos. The server only answers whether
+  a version may change through its item, because dspace-client has no way to ask it about a version.
 - `src/dspace_tui/admin.py`: the tab of the administration. Each list is a `Section`, which finds, creates and deletes its
   things. `people.py` has the screens of a person and of a group, and `roles.py` the groups with a role in a collection.
 - `src/dspace_tui/sections.py` and `system.py`: what a `Section` is, and the ones about the server: processes, health, alert,

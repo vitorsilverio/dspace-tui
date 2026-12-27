@@ -1,9 +1,9 @@
 """An item with its files."""
 
-import asyncio
 import re
 from collections.abc import Callable
 from contextlib import suppress
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -39,15 +39,20 @@ from dspace_tui.files import FilesScreen
 from dspace_tui.images import Picture
 from dspace_tui.manage import allowed
 from dspace_tui.manage import attempt
+from dspace_tui.mapping import MappedInScreen
 from dspace_tui.metadata import MetadataScreen
 from dspace_tui.motion import meter
 from dspace_tui.policies import PermissionsScreen
 from dspace_tui.quality import ASKS
 from dspace_tui.quality import EventsScreen
 from dspace_tui.quality import ask_for
+from dspace_tui.relating import RelationsScreen
 from dspace_tui.search import RelatedScreen
 from dspace_tui.session import Session
 from dspace_tui.statistics import StatisticsScreen
+from dspace_tui.versions import Versions
+from dspace_tui.versions import VersionsScreen
+from dspace_tui.versions import find_versions
 from dspace_tui.widgets import QUIET
 from dspace_tui.widgets import ServerList
 from dspace_tui.widgets import ServerScreen
@@ -58,6 +63,9 @@ MANAGE = {
     "canEditMetadata": "Edit the metadata…",
     "canManageBitstreamBundles": "Files…",
     "canManagePolicies": "Permissions…",
+    "canManageRelationships": "Related items…",
+    "canCreateVersion": "Versions…",
+    "canManageMappings": "Other collections where it appears…",
     "quality": "What waits for a decision about it…",
     "canMakePrivate": "Hide it from the searches",
     "canMakeDiscoverable": "Show it in the searches",
@@ -107,6 +115,7 @@ class ItemScreen(ServerScreen):
         Binding("escape", "dismiss", "Back"),
         Binding("m", "metadata", "Metadata"),
         Binding("e", "manage", "Manage"),
+        Binding("v", "versions", "Versions"),
         Binding("t", "statistics", "Statistics"),
         Binding("o", "browser", "Browser"),
         Binding("y", "copy", "Copy link"),
@@ -122,6 +131,7 @@ class ItemScreen(ServerScreen):
         self.dois: list[Identifier] = []
         # The items that its metadata leads to
         self.linked: frozenset[str] = frozenset()
+        self.versions = Versions()
         # Whether the lists that have it are old now
         self.changed = False
 
@@ -152,6 +162,8 @@ class ItemScreen(ServerScreen):
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         if action == "manage":
             return bool(self.may)
+        if action == "versions":
+            return bool(self.versions.all)
         # An item gets its page when it enters the repository
         return bool(self.item.handle) if action in ("browser", "copy") else True
 
@@ -202,12 +214,8 @@ class ItemScreen(ServerScreen):
                     widget.say(text)
 
     async def find_thumbnail(self) -> Any:
-        thumbnail = await self.client.get_item_thumbnail(self.item)
         # It is small when the repository made it, but someone can upload anything as a thumbnail
-        if thumbnail is None or (thumbnail.sizeBytes or 0) > images.MOST_BYTES:
-            return None
-        content = await self.client.get_bitstream_content(thumbnail)
-        return await asyncio.to_thread(images.read, content)
+        return await images.fetch(self.client, await self.client.get_item_thumbnail(self.item))
 
     async def load_item(self) -> None:
         if item := await self.fill(self.query_one("#item"), self.client.get_item, self.item):
@@ -262,9 +270,15 @@ class ItemScreen(ServerScreen):
     async def load_place(self) -> None:
         client = self.client
         asks = [client.get_item_owning_collection, client.get_item_access_status, client.get_item_identifiers]
+        asks.append(partial(find_versions, client))
         # What came of asking other services about it, on the servers that do it
         asks += [client.get_notify_requests] if notify.is_on(self.app.session) else []
-        collection, access, identifiers, *requests = await together(lambda ask: self.app.ask(ask, self.item), asks)
+        collection, access, identifiers, versions, *requests = await together(
+            lambda ask: self.app.ask(ask, self.item), asks
+        )
+        # Not every server has them
+        self.versions = Versions() if isinstance(versions, Exception) else versions
+        self.refresh_bindings()
         self.dois = (
             [] if isinstance(identifiers, Exception) else [one for one in identifiers if one.identifierType == "doi"]
         )
@@ -273,6 +287,7 @@ class ItemScreen(ServerScreen):
             # Servers before DSpace 7.5 don't have it
             "Access": "" if isinstance(access, Exception) else objects.facet_label("access_status", access.status),
             "State": objects.state(self.item),
+            "Version": self.versions.told(self.item),
             "Added": objects.added(self.item),
             "Handle": objects.one_line(self.item.handle),
             "DOI": "\n".join(doi_text(one) for one in self.dois),
@@ -284,6 +299,18 @@ class ItemScreen(ServerScreen):
     def action_metadata(self) -> None:
         self.everything = not self.everything
         self.show_item()
+
+    def action_versions(self) -> None:
+        screen = VersionsScreen(self.item, self.tab)
+
+        def come_back(_: None) -> None:
+            if screen.gone:
+                self.changed = True
+                self.dismiss()
+            else:
+                self.come_back(None)
+
+        self.app.push_screen(screen, come_back)
 
     def action_statistics(self) -> None:
         self.app.push_screen(StatisticsScreen(self.item, self.tab))
@@ -312,6 +339,9 @@ class ItemScreen(ServerScreen):
         choices = {name: label for name, label in MANAGE.items() if name in self.may}
         # The server allows both ways, whatever the item is now
         choices.pop("canMakeDiscoverable" if self.item.discoverable else "canMakePrivate", None)
+        if not objects.kind(self.item):
+            # Only the items of a kind can have them
+            choices.pop("canManageRelationships", None)
         # DSpace can have one ready that nobody registered
         if any(one.identifierStatus not in ("MINTED", "PENDING") for one in self.dois):
             choices.pop("canRegisterDOI", None)
@@ -330,6 +360,12 @@ class ItemScreen(ServerScreen):
                 self.app.push_screen(FilesScreen(self.item, self.tab), self.come_back)
             case "canManagePolicies":
                 self.app.push_screen(PermissionsScreen(self.item, self.tab), self.come_back)
+            case "canManageRelationships":
+                self.app.push_screen(RelationsScreen(self.item, self.tab), self.come_back)
+            case "canCreateVersion":
+                self.action_versions()
+            case "canManageMappings":
+                self.app.push_screen(MappedInScreen(self.item, self.tab), self.come_back)
             case "quality":
                 self.app.push_screen(EventsScreen(self.tab, item=self.item), self.come_back)
             case "canRegisterDOI":
