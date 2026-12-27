@@ -80,3 +80,43 @@ async def test_a_small_window_leaves_the_preview_out(server, terminal):
         await here.press("2")
         assert "Item number 01" in here.text
         assert "What item 1 is about." not in here.text
+
+
+async def test_compares_the_values_of_a_field(server, terminal):
+    async with terminal(server.url) as here:
+        await here.press("2", "escape", "f")
+        assert "Search in a field" in here.text and "Title" in here.text and "has" in here.text
+        await here.press("tab", "tab", "enter")
+        assert "Value is missing." in here.text
+        await here.type("number 1")
+        await here.press("enter")
+        assert "Title has: number 1" in here.text
+        assert "1-10 of 10" in here.text
+        assert asked(server, "/search/objects")[-1]["f.title"] == ["number 1,contains"]
+
+
+async def test_finds_communities_and_collections(server, terminal):
+    async with terminal(server.url) as here:
+        await here.press("2", "escape", "w")
+        await here.point("OptionList", "Communities and collections")
+        await here.press("enter")
+        assert "Theses" in here.text and "Community" in here.text and "Item number" not in here.text
+        assert asked(server, "/search/objects")[-1]["dsoType"] == ["community", "collection"]
+        # The collection, in the tree
+        await here.point("#results", "[red]Physics")
+        await here.press("enter")
+        await here.pilot.pause(0.5)
+        await here.settle()
+        assert here.app.tab == "communities"
+        assert here.app.screen.current.uuid == "collection-1"
+        # A search that comes from somewhere else is about items
+        await here.press("f")
+        assert "Item number" in here.text
+
+
+async def test_the_other_searches_are_about_items(server, terminal):
+    async with terminal(server.url) as here:
+        await here.press("2", "escape", "w")
+        await here.point("OptionList", "Everything")
+        await here.press("enter")
+        assert "1-20 of 28" in here.text and "Item number 01" in here.text
