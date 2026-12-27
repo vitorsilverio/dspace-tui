@@ -181,6 +181,7 @@ class TopBar(Horizontal):
         self.show()
         self.timer = self.set_interval(1 / 12, self.turn, pause=True)
         self.watch(self.app, "asking", self.show_activity)
+        self.watch(self.app, "renamed", self.show, init=False)
 
     def show_activity(self, asking: int) -> None:
         """A spinner, while the server has something to answer."""

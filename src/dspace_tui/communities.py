@@ -36,6 +36,8 @@ from dspace_tui.manage import Confirmation
 from dspace_tui.manage import ObjectEditor
 from dspace_tui.manage import allowed
 from dspace_tui.mapping import MappedItemsScreen
+from dspace_tui.me import subscription_form
+from dspace_tui.me import subscription_to
 from dspace_tui.metadata import MetadataScreen
 from dspace_tui.motion import moves
 from dspace_tui.motion import spinner
@@ -67,6 +69,10 @@ MANAGE = {
 }
 
 
+# Whether the person can get emails about it
+WATCH = "canSubscribeDso"
+
+
 class CommunitiesScreen(ServerScreen):
     """The tree at the left side, and what is in the selected community or collection at the right."""
 
@@ -74,6 +80,7 @@ class CommunitiesScreen(ServerScreen):
     BINDINGS = [
         Binding("f", "find_inside", "Search inside"),
         Binding("b", "browse", "Browse"),
+        Binding("w", "watch", "Watch"),
         Binding("e", "manage", "Manage"),
         Binding("t", "statistics", "Statistics"),
         Binding("o", "browser", "Browser"),
@@ -310,8 +317,13 @@ class CommunitiesScreen(ServerScreen):
             await asyncio.sleep(self.PAUSE)
             # Without the answer there is nothing to manage, and the rest of the screen says what is wrong
             with suppress(ServerProblem):
-                features = {*(name for name in MANAGE if name.startswith("can")), *roles.FEATURES, "administratorOf"}
-                self.may = await self.app.ask(allowed, self.client, session.user, obj, *features)
+                features = {
+                    WATCH,
+                    *(name for name in MANAGE if name.startswith("can")),
+                    *roles.FEATURES,
+                    "administratorOf",
+                }
+                self.may = await self.app.ask(allowed, self.client, session.user, obj, *features, "administratorOf")
             self.refresh_bindings()
 
     @property
@@ -320,7 +332,27 @@ class CommunitiesScreen(ServerScreen):
         return session is not None and "administratorOf" in session.may
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        return bool(self.may) or self.is_administrator if action == "manage" else True
+        if action == "watch":
+            return WATCH in self.may
+        return bool(self.may - {WATCH}) or self.is_administrator if action == "manage" else True
+
+    def action_watch(self) -> None:
+        self.start(self.watch_it(self.current), "watch")
+
+    async def watch_it(self, obj: DSpaceObject) -> None:
+        """Ask how often to get emails about what is new in it."""
+        user = self.app.session.user
+        try:
+            old = await self.app.ask(subscription_to, self.client, user, obj)
+        except ServerProblem as problem:
+            self.notify(str(problem), severity="error", markup=False)
+            return
+
+        def saved(done: bool | None) -> None:
+            if done:
+                self.notify("Saved. Your account has the list of what you watch.")
+
+        self.app.push_screen(subscription_form(self.client, user, obj, old), saved)
 
     def action_manage(self) -> None:
         obj = self.current

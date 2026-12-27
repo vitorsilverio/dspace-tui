@@ -145,11 +145,16 @@ class AccountScreen(ModalScreen[None]):
         if self.app.myself:
             # To log out would end the sessions of that person
             yield self.option("back", "Back to you", f"Go on as {self.app.myself.name}")
+            yield from self.about_them("Their")
             return
+        yield from self.about_them("Your")
         yield self.option("here", "Log out here", "The web interface stays logged in")
         yield self.option("everywhere", "Log out everywhere", "Every session of this account, also on the web")
         if "loginOnBehalfOf" in session.may:
             yield self.option("act", "Act as someone else", "See and do what another person can")
+
+    def about_them(self, whose: str) -> Iterator[Option]:
+        yield self.option("account", f"{whose} account", "Name, password, and the emails about what is new")
 
     @staticmethod
     def option(name: str, label: str, about: str) -> Option:
@@ -171,7 +176,10 @@ class AccountScreen(ModalScreen[None]):
                 )
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
-        if event.option_id == "profile":
+        if event.option_id == "account":
+            self.dismiss()
+            self.app.open_account()
+        elif event.option_id == "profile":
             self.dismiss()
             self.app.open_profile()
         elif event.option_id == "back":
