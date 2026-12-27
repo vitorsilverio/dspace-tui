@@ -13,9 +13,11 @@ from dspace import DSpaceApiError
 from dspace import DSpaceClient
 from dspace import Metadata
 from dspace import MetadataPatch
+from dspace import PolicyAction
 from dspace.content import CollectionAction
 from dspace.dspace_objects import EndpointGroup
 
+from dspace_tui.details import NOTHING
 from dspace_tui.logo import change_logo
 from dspace_tui.mapping import MappedItemsScreen
 from dspace_tui.quality import EventsScreen
@@ -1049,7 +1051,9 @@ def no_profile(admin):
     take_out()
 
 
-async def test_a_profile_that_goes_to_orcid(terminal, admin, studies, no_profile):
+async def test_a_profile_that_goes_to_orcid(terminal, admin, studies, no_profile, monkeypatch):
+    # The simulated ORCID takes the ORCID iD as the code
+    monkeypatch.setattr("dspace_tui.orcid.wait_for_answer", lambda *_: "0000-0002-1825-0097")
     me = admin.get_current_user()
     person = {"dc.title": "Admin, Zoe", "dspace.entity.type": "Person", "person.email": me.email}
     async with terminal(SERVER) as here:
@@ -1069,9 +1073,9 @@ async def test_a_profile_that_goes_to_orcid(terminal, admin, studies, no_profile
         await here.point("OptionList", "Admin, Zoe")
         await here.press("enter")
         assert "Not connected" in here.text
-        # On the web, ORCID gives the code of the person
-        admin.connect_orcid(me, "0000-0002-1825-0097")
-        await here.press("r")
+        await here.point("#form", "Your ORCID iD")
+        await here.press("enter")
+        assert "0000-0002-1825-0097" in here.text
         await here.point("#form", "When it is sent")
         await here.press("enter")
         await fill_boxes(here, biographical=True)
@@ -1445,3 +1449,87 @@ async def test_the_authors_of_a_submission_are_people(terminal, admin, studies):
         assert authors() == ["Wave, Ana", "Berg, Ida"]
         assert len(admin.get_item_relationships(item).objects) == 1
     admin.delete_submission(submission)
+
+
+async def test_acts_as_someone_else(terminal, admin, studies):
+    person = admin.create_eperson("acted@example.org", "Pat", "Actor")
+    group = admin.create_eperson_group("Actors")
+    admin.add_group_member(group, person)
+    admin.create_resource_policy(studies[None], PolicyAction.ADD, group=group)
+    try:
+        async with terminal(SERVER) as here:
+            await log_in(here, "admin@example.org", "admin")
+            await here.press("l")
+            await here.point("OptionList", "Act as someone else")
+            await here.press("enter")
+            await choose_found(here, "Actor")
+            await here.press("enter")
+            assert "Acting as Pat Actor" in here.text
+            assert "5 Admin" not in here.text
+            await here.press("4", "a")
+            await choose_found(here, "Everything else")
+            assert "Acting as Pat Actor" in here.text
+            submission = here.app.screen.submission
+            assert admin.get_submission_submitter(submission).uuid == person.uuid
+            await here.press("ctrl+b")
+            assert "Acting as" not in here.text and "5 Admin" in here.text
+            assert "Person: Pat Actor" in here.text
+            admin.delete_submission(submission)
+    finally:
+        admin.delete_eperson(person)
+        admin.delete_eperson_group(group)
+
+
+async def test_a_field_with_others_inside(terminal, admin, studies):
+    submission = admin.create_submission(studies[None])
+
+    def values(name: str) -> list[str]:
+        return [value.value for value in admin.get_submission(submission).metadata.get(name, [])]
+
+    async with terminal(SERVER) as here:
+        await log_in(here, "admin@example.org", "admin")
+        await here.app.push_screen(SubmissionScreen(submission))
+        await here.settle()
+        await here.point("#form", "Editors")
+        if admin.api_info.dspaceVersion.startswith(("DSpace 7", "DSpace 8", "DSpace 9")):
+            assert "Only in the web" in here.text
+            return
+        await here.press("enter")
+        for name, place in (("Ray, Lia", "Institute of Light"), ("Zimmer, Zoe", "")):
+            await here.point("FormList", "+ Add one")
+            await here.press("enter")
+            for label, text in (("Editor", name), ("Affiliation", place)):
+                await here.point("FormList", label)
+                await here.press("enter")
+                await here.type(text)
+                await here.press("enter")
+            await here.press("ctrl+s")
+        await here.press("ctrl+s")
+        assert "Ray, Lia (Institute of Light); Zimmer, Zoe" in here.text
+        assert values("dc.contributor.editor") == ["Ray, Lia", "Zimmer, Zoe"]
+        assert values("oairecerif.editor.affiliation") == ["Institute of Light", NOTHING]
+        await here.press("enter", "delete", "ctrl+s")
+        assert values("oairecerif.editor.affiliation") == [NOTHING]
+        await here.press("enter", "delete", "ctrl+s")
+        assert values("dc.contributor.editor") == values("oairecerif.editor.affiliation") == []
+
+
+async def test_goes_through_the_lists(terminal):
+    async with terminal(SERVER) as here:
+        await here.press("b")
+        await here.point("OptionList", "Authors")
+        await here.press("enter")
+        await here.press("f")
+        await here.type("zi")
+        await here.press("enter")
+        assert "Zimmer, Zoe" in here.text and "1-1 of 1" in here.text
+        await here.press("enter")
+        assert "Zebrafish study" in here.text
+        await here.press("b")
+        await here.point("OptionList", "Titles")
+        await here.press("enter", "s")
+        assert "Zebrafish study" in here.text
+        await here.press("b")
+        await here.point("OptionList", "Subject categories")
+        await here.press("enter")
+        assert "NATURAL SCIENCES" in here.text

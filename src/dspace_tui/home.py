@@ -22,6 +22,7 @@ from textual.widgets import Footer
 from textual.widgets import Static
 
 from dspace_tui import objects
+from dspace_tui.browse import choose_list
 from dspace_tui.connection import ServerProblem
 from dspace_tui.connection import together
 from dspace_tui.entities import some_of
@@ -119,6 +120,7 @@ class HomeScreen(ServerScreen):
     BINDINGS = [
         Binding("t", "statistics", "Statistics"),
         Binding("w", "wrong_dates", "Wrong dates"),
+        Binding("b", "browse", "Browse"),
     ]
     RECENT = 20
 
@@ -272,6 +274,9 @@ class HomeScreen(ServerScreen):
             if recent and (not is_strange(recent) or len(recent.values) > len(by_date.values)):
                 return facets, recent, True
         return facets, by_date, False
+
+    def action_browse(self) -> None:
+        self.start(choose_list(self), "lists")
 
     def on_result_list_page_turned(self, event: ResultList.PageTurned) -> None:
         self.start(self.load_recent(event.page), "recent")

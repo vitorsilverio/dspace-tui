@@ -198,6 +198,12 @@ class Integrating:
                 return 200, {"name": path, "values": ["Person"]}
             case ["config", "properties", "orcid.disconnection.allowed-users"]:
                 return 200, {"name": path, "values": [self.disconnection]}
+            case ["config", "properties", "orcid.authorize-url"]:
+                return 200, {"name": path, "values": ["https://orcid.example.org/authorize"]}
+            case ["config", "properties", "orcid.application-client-id"]:
+                return 200, {"name": path, "values": ["APP-1"]}
+            case ["config", "properties", "orcid.scope"]:
+                return 200, {"name": path, "values": ["/authenticate", "/read-limited"]}
             case ["eperson", "profiles", _]:
                 return (200, self.profile) if self.profile else (404, {"status": 404, "error": "Not Found"})
             case ["eperson", "profiles", _, "item"]:
@@ -293,6 +299,9 @@ class Integrating:
                 self.profile["visible"] = value
             elif patch["op"] == "remove":
                 self.profile |= {"orcid": None, "orcidSynchronization": None}
+            elif name == "orcid":
+                choices = {"mode": "MANUAL", "publicationsPreference": "DISABLED", "fundingsPreference": "DISABLED"}
+                self.profile |= {"orcid": value, "orcidSynchronization": choices | {"profilePreferences": []}}
             else:
                 names = {"mode": "mode", "profile": "profilePreferences"}
                 choice = names.get(name, f"{name}Preference")

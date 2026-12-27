@@ -9,7 +9,8 @@ The footer shows the main keys of each screen. The mouse works too.
 | `4` | My DSpace, after a login |
 | `5` | Administration, when you may |
 | `/` | Type a search |
-| `l` | Log in, or see your account and your researcher profile, and log out |
+| `l` | Log in, or see your account and your researcher profile, act as someone else, and log out |
+| `ctrl+b` | Go back to be you, after acting as someone else |
 | `c` | Change the repository |
 | `r` | Ask the server again |
 | `tab` `shift+tab` | Go to the next or previous box |
@@ -23,10 +24,11 @@ The footer shows the main keys of each screen. The mouse works too.
 | Key | What it does |
 | --- | --- |
 | `n` `p` or `right` `left` | Next and previous page |
-| `s` | Change the order, in the search |
+| `b` | Browse by author, subject, title, date and other lists, on the home page, in the search and in the tree |
+| `s` | Change the order, in the search and in these lists |
 | `x` | Take off every filter, in the search |
 | `space` | Open or close a community, in the tree |
-| `f` | Search inside a community or collection, in the tree |
+| `f` | Search inside a community or collection, in the tree, or go to what starts with some letters, in a list to browse |
 | `t` | Visits and downloads, on the home page and in the tree |
 | `w` | Find the items with a wrong date, on the home page, when they spoil the chart |
 
@@ -49,7 +51,6 @@ The footer shows the main keys of each screen. The mouse works too.
 | `a` | Add a value, a permission, a version, a related item or a collection |
 | `x` | Clear what new items start with |
 | `u` | Add a file |
-| `ctrl+l` | Choose a person or another item for the field, in repositories that have them |
 | `K` `J` or `shift+up` `shift+down` | Move a file or a related item up or down |
 | `del` | Remove what is under the cursor |
 | `ctrl+s` | Save what you write |
@@ -101,6 +102,7 @@ The footer shows the main keys of each screen. The mouse works too.
 | `a` | Start a submission |
 | `i` | Start a submission from a file, or from another service |
 | `u` | Add a file |
+| `ctrl+l` | Choose a person or another item for the field, in repositories that have them |
 | `del` | Delete a submission that was not sent, or remove a file |
 | `ctrl+s` | Save what you write, or send the submission |
 | `pageup` `pagedown` | Read a long text, such as the license |

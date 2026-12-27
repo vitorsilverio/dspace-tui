@@ -31,10 +31,12 @@ app asks for one and shows the servers that you used before.
 - **Home:** the recent submissions, how much there is in the repository, and its main authors, subjects and dates. Press
   enter on an author or subject to see their items.
 - **Search:** any words, narrowed by the filters that the repository has, and sorted as you like.
+- **Browse:** press `b` for the authors, subjects, titles, dates and the other lists of the repository, from A to Z.
 - **Communities:** the whole tree, with the recent submissions of each community and collection. Press `f` to search inside
   one.
 - **Your account:** press `l` to log in with a password, LDAP, or in the browser through Shibboleth, OpenID Connect, ORCID or
-  SAML. You then see what your groups may see, and what you may do in the site.
+  SAML. You then see what your groups may see, and what you may do in the site. Administrators can also use the whole app as
+  someone else, to see what that person sees, when the server allows it.
 - **My DSpace:** after the login, your submissions, whether they are not sent, in review or in the repository, and the
   reviews that you can do. Press `a` to start a submission, or `i` to start one from a file, such as BibTeX, or from
   another service, such as Crossref. The form has the fields that the collection asks for, with the people of the repository

@@ -42,8 +42,9 @@ or makes yours an item that already has your email. There you choose who sees it
 yours.
 
 ### ORCID
-ORCID only lets you agree on its own site, so `enter` on **Your ORCID iD** opens your page in the web interface. Connect it
-there, come back and press `r`. Then you choose here:
+ORCID only lets you agree on its own site, so `enter` on **Your ORCID iD** opens it in a window. Log in and agree there. The
+window closes by itself, and `del` on the same line disconnects it, when the repository allows that. This needs the same part
+as [the login in the browser](account.md#log-in). Then you choose here:
 
 - **What goes to ORCID:** your publications, your projects, and what your profile says about you.
 - **When:** by itself from time to time, or only when you send it.

@@ -206,7 +206,12 @@ class TopBar(Horizontal):
             )
         )
         name = Content.styled(f"● {session.name}", "$text-success") if session else Content("not logged in")
+        acting = self.app.myself is not None
+        if acting:
+            # The footer can have no room for the way back
+            name = Content(f"Acting as {session.name} · ^b back")
         self.query_one("#user", Static).update(name)
+        self.set_class(acting, "acting")
 
 
 class ServerList(OptionList):

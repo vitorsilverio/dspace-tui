@@ -40,6 +40,17 @@ Press `/` from anywhere, type some words and press `enter`.
 
 The words follow the search of DSpace, so `"coffee yields"` finds the exact words, and `coffee AND bees` needs both.
 
+## Browse from A to Z
+![The authors, and the items of one of them](browse.png)
+
+Press `b` on the home page or in the search, and choose a list: the authors, the subjects, the titles, the dates or any other
+that the repository has. In the tree of communities, `b` has only what is inside the one with the cursor.
+
+- `enter` on an author or a subject goes to the items of each, and `escape` comes back.
+- `f` goes to what starts with some letters, or to a year in the dates.
+- `s` turns the order around, and `n` and `p` go to the next and previous pages.
+- The subject categories are a tree. `space` opens and closes each one.
+
 ## Communities and collections
 ![The communities](communities.png)
 

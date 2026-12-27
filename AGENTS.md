@@ -84,7 +84,8 @@ and opens an issue. When you add or finish something, change the list and write 
 - `src/dspace_tui/motion.py`: what moves while something loads or arrives.
 - `src/dspace_tui/objects.py`: what to show of the objects of a server, and `clean`.
 - `src/dspace_tui/session.py` and `account.py`: who is logged in and what they may do, and the screens to log in and out. A
-  login is a new client, and `session_changed` tells every screen to load again.
+  login is a new client, and `session_changed` tells every screen to load again. When an administrator acts as someone else,
+  `answer` in `app.py` asks everything in the name of that person, and `myself` keeps who is really there.
 - `src/dspace_tui/settings.py`: what is kept on the disk.
 - `src/dspace_tui/widgets.py`: what the screens share. `ServerScreen` is the base of the screens that show a server, and its
   `fill` asks the server for the content of a widget, with the loading sign and the error.
@@ -93,7 +94,8 @@ and opens an issue. When you add or finish something, change the list and write 
 - `src/dspace_tui/mine.py`, `submission.py`, `fields.py` and `review.py`: the submissions and reviews of who is logged in, the
   form, the ways to fill in each kind of field, and the decision of the reviewer. `sources.py` starts a submission from a file
   or from another service, `commons.py` chooses its Creative Commons license, and `linked.py` has the values that are other
-  items: DSpace keeps them as relationships, and only the text is in the field.
+  items: DSpace keeps them as relationships, and only the text is in the field. `grouped.py` has the fields with others inside:
+  the first value of each one is the first entry, and `NOTHING` fills in the places of what an entry doesn't have.
 - `src/dspace_tui/manage.py`, `metadata.py`, `files.py` and `policies.py`: changing the content. `allowed` asks the server
   what the user may do with an object, and the menus only have that. Before a value is replaced or removed, it is read again,
   so that nobody overwrites what someone else wrote meanwhile.
@@ -109,10 +111,11 @@ and opens an issue. When you add or finish something, change the list and write 
 - `src/dspace_tui/statistics.py`: the visits and downloads.
 - `src/dspace_tui/quality.py`, `suggestions.py`, `notify.py` and `harvest.py`: what other systems say about the items, the
   publications that they found, the messages of COAR Notify, and the collections that copy from another repository.
-- `src/dspace_tui/profile.py`: the researcher profile of who is logged in, and what goes from it to ORCID.
+- `src/dspace_tui/profile.py`: the researcher profile of who is logged in, and what goes from it to ORCID. `orcid.py`
+  asks ORCID for the permission in a browser window, because the page that it goes back to is one of the web interface.
 - `src/dspace_tui/rows.py`: the list of names with their values that these screens and the submission form have.
 - `src/dspace_tui/servers.py`, `home.py`, `search.py`, `communities.py` and `item.py`: one for each screen. `details.py` is
-  the text about an item that some of them show.
+  the text about an item that some of them show, and `browse.py` the lists of authors, titles and so on.
 - `src/dspace_tui/entities.py`: the kinds of items, what is related to an item and where the values from other items lead.
 - `src/dspace_tui/waiting.py`: the submissions of everyone that wait, in a `SearchScreen` of their own, and what to do with
   many of them. The search says little about each one, so the rest comes after the list is there.

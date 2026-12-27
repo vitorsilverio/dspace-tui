@@ -14,10 +14,12 @@ from dspace import DSpaceObject
 from dspace import Metadata
 from dspace import MetadataPatch
 from dspace import PatchOperation
+from textual.app import App
 from textual.binding import Binding
 from textual.content import Content
 
 from dspace_tui import objects
+from dspace_tui.connection import ServerProblem
 from dspace_tui.connection import every
 from dspace_tui.connection import together
 from dspace_tui.dialogs import Box
@@ -173,12 +175,48 @@ class MemberList(ManageList):
     SHARE = 0.55
 
 
+def act_as(app: App, person: DSpaceObject) -> None:
+    """Ask before using everything as someone else."""
+    name = objects.one_line(person.name)
+
+    async def start() -> None:
+        try:
+            await app.act_as(person)
+        except ServerProblem as problem:
+            app.notify(str(problem), title="Not done", severity="error", markup=False)
+
+    def answer(yes: bool | None) -> None:
+        if yes:
+            app.run_worker(start(), group="acting", exclusive=True)
+
+    text = (
+        f"You see and do everything as {name}, until you press ctrl+b. It is not a rehearsal: what you submit, review, "
+        "change or delete is saved in the repository as done by them."
+    )
+    app.push_screen(Question(f"Act as {name}", text, "Act as them"), answer)
+
+
+def choose_person(app: App) -> None:
+    """Act as someone, when it doesn't start in the page of the person."""
+
+    async def find(text: str) -> list[DSpaceObject]:
+        people, _ = await find_people(app.client, text)
+        return [one for one in people if one.uuid != app.session.user]
+
+    def chosen(person: DSpaceObject | None) -> None:
+        if person:
+            act_as(app, person)
+
+    app.push_screen(Finder("Act as", "Type a name or an email", find, who), chosen)
+
+
 class PersonScreen(ManageScreen):
     """A user, and the groups that they are in."""
 
     BINDINGS = [
         Binding("a", "add", "Add to a group"),
         Binding("p", "password", "New password"),
+        Binding("o", "act_as", "Act as them"),
     ]
     NAME = "Person"
     LIST = MemberList
@@ -225,6 +263,15 @@ class PersonScreen(ManageScreen):
             for group, name in self.groups
         ]
         self.show_rows(rows)
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action == "act_as":
+            session = self.app.session
+            return "loginOnBehalfOf" in session.may and session.user != self.obj.uuid if session else False
+        return super().check_action(action, parameters)
+
+    def action_act_as(self) -> None:
+        act_as(self.app, self.obj)
 
     def reload_later(self, _: Any) -> None:
         self.action_reload()
