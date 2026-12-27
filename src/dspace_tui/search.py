@@ -16,12 +16,14 @@ from textual.widgets import Footer
 from textual.widgets import Input
 
 from dspace_tui import objects
+from dspace_tui import processes
 from dspace_tui.browse import choose_list
 from dspace_tui.connection import ServerProblem
 from dspace_tui.details import Details
 from dspace_tui.dialogs import Box
 from dspace_tui.dialogs import Choice
 from dspace_tui.dialogs import Form
+from dspace_tui.dialogs import Question
 from dspace_tui.entities import NEWEST
 from dspace_tui.entities import Group
 from dspace_tui.widgets import QUIET
@@ -30,6 +32,8 @@ from dspace_tui.widgets import ResultList
 from dspace_tui.widgets import ServerScreen
 from dspace_tui.widgets import TopBar
 
+# The script that writes what was found to a file
+EXPORT = "metadata-export-search"
 EMPTY = "Nothing found. Try other words or fewer filters."
 # The facet with the kinds
 KIND = "entityType"
@@ -74,6 +78,7 @@ class SearchScreen(ServerScreen):
         Binding("s", "sort", "Sort"),
         Binding("b", "browse", "Browse"),
         Binding("x", "clear", "Clear"),
+        Binding("e", "export", "Export"),
         Binding("escape", "results", "Results", show=False),
         *QUIET,
     ]
@@ -96,6 +101,9 @@ class SearchScreen(ServerScreen):
         self.filters: list[tuple[SearchFilter, str]] = []
         self.sort: str | None = None
         self.facets: list[Facet] = []
+        # How many the last search found, and what it asked
+        self.total = 0
+        self.last: dict[str, Any] = {}
 
     def compose(self) -> ComposeResult:
         yield TopBar(self.tab)
@@ -133,13 +141,16 @@ class SearchScreen(ServerScreen):
             "Nothing found. Try other words or fewer filters.",
         )
         self.facets = found.facets
+        self.total = found.page.totalElements
         self.show_filters()
+        self.refresh_bindings()
         if focus:
             results.focus()
 
     async def find_items(self, page: int) -> SearchResults:
         await self.configure()
-        return await self.client.search(page=page, size=self.SIZE, sort=self.sort, **self.asked())
+        self.last = self.asked()
+        return await self.client.search(page=page, size=self.SIZE, sort=self.sort, **self.last)
 
     def shown(self, found: SearchResults) -> Sequence[Any]:
         """What goes in the list."""
@@ -260,8 +271,14 @@ class SearchScreen(ServerScreen):
         widget.highlighted = highlighted
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        # The other searches are only about items
-        return type(self) is SearchScreen if action == "what" else super().check_action(action, parameters)
+        match action:
+            case "what":
+                # The other searches are only about items
+                return type(self) is SearchScreen
+            case "export":
+                session = self.app.session
+                return bool(self.what == "items" and self.total and session and EXPORT in session.scripts)
+        return super().check_action(action, parameters)
 
     def action_what(self) -> None:
         def chosen(what: str | None) -> None:
@@ -315,6 +332,35 @@ class SearchScreen(ServerScreen):
         form = Form("Search in a field", boxes, send)
         form.DOING = "Searching…"
         self.app.push_screen(form, lambda done: self.narrow(*form.saved) if done else None)
+
+    def action_export(self) -> None:
+        self.start(self.export(), "export")
+
+    async def export(self) -> None:
+        """Write the metadata of all that was found to a spreadsheet, which the import of metadata reads."""
+        try:
+            setting = await self.app.ask(self.client.get_configuration, "bulkedit.export.max.items")
+        except ServerProblem:
+            setting = []
+        most = int(setting[0]) if setting and setting[0].isdecimal() else 500
+        asked = self.last
+        parameters = {
+            "-q": asked["query"],
+            "-s": asked["scope"].uuid if asked["scope"] else None,
+            "-c": asked["configuration"],
+            "-f": [f"{one.name},{one.operator}={one.value}" for one in asked["filters"]],
+        }
+
+        def start(sure: bool | None) -> None:
+            if sure:
+                processes.begin(self, EXPORT, parameters)
+
+        text = f"The metadata of all that this search found ({self.total:,}) goes to a CSV file, for a spreadsheet."
+        if self.total > most:
+            text += (
+                f"\n\nDSpace 9 and later write only the first {most:,}, unless the settings of the server allow more."
+            )
+        self.app.push_screen(Question("Export what was found", text, "Export"), start)
 
     def action_browse(self) -> None:
         self.start(choose_list(self, self.scope), "lists")

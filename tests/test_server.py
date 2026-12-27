@@ -14,6 +14,7 @@ from dspace import DSpaceClient
 from dspace import Metadata
 from dspace import MetadataPatch
 from dspace import PolicyAction
+from dspace import SearchFilter
 from dspace.content import CollectionAction
 from dspace.dspace_objects import EndpointGroup
 
@@ -1595,3 +1596,33 @@ async def test_writes_the_agreement_and_asks_everyone_again(terminal, admin, tex
             return
         time.sleep(0.5)
     raise AssertionError("The person doesn't have to accept it again")
+
+
+async def test_exports_what_a_search_found(terminal, admin, studies):
+    for name in ("Rivers, and their water", "Mountains"):
+        admin.create_item({"dc.title": name}, studies[None])
+    async with terminal(SERVER) as here:
+        await log_in(here, "admin@example.org", "admin")
+        await here.press("2")
+        search = here.app.screen
+        search.scope = studies[None]
+        search.query_one("#query").value = "water OR mountains"
+        words = SearchFilter(name="title", value="rivers, their", operator="contains")
+        await here.press("escape")
+        for _ in range(40):
+            search.filters = [(words, "Title")]
+            await here.press("r")
+            if search.total == 1:
+                break
+            await here.pilot.pause(0.5)
+        await here.press("e", "enter")
+        for _ in range(60):
+            if "metadataExportSearch.csv" in here.text:
+                break
+            await here.pilot.pause(0.5)
+            await here.settle()
+        process = here.app.screen.process
+    [file] = [one for one in admin.get_process_files(process).objects if one.name.endswith(".csv")]
+    written = admin.get_bitstream_content(file).decode()
+    assert "Rivers, and their water" in written
+    assert "Mountains" not in written

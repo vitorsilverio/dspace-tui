@@ -11,6 +11,7 @@ SCRIPTS = {
         ("-i", "String", False, "ID or handle of thing to export"),
         ("-a", "boolean", False, "all fields"),
     ],
+    "metadata-export-search": [("-q", "String", False, "The discovery search string")],
     "metadata-import": [("-v", "boolean", False, "just validate"), ("-f", "InputStream", True, "source file")],
     "export": [("-t", "String", True, "type"), ("-i", "String", True, "ID")],
     "import": [("-z", "InputStream", False, "name of zip file")],

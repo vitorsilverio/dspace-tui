@@ -189,6 +189,25 @@ async def test_exports_the_metadata_of_a_collection(server, terminal, running):
     assert '[{"name": "-i", "value": "collection-1"}, {"name": "-a"}]' in running.sent[0]
 
 
+async def test_exports_what_a_search_found(server, terminal, running):
+    server.items[0]["name"] = "Water, a, b"
+    async with terminal(server.url) as here:
+        await here.press("2", "escape")
+        assert "Export" not in here.text
+        await log_in(here)
+        await here.press("2")
+        here.app.screen.query_one("#query").value = "water"
+        await here.press("r", "f")
+        here.app.screen.query_one("Input").value = "a, b"
+        await here.press("ctrl+s", "e")
+        assert "Export what was found" in here.text
+        await here.press("enter")
+        assert "metadata-export-search" in here.text
+    [sent] = running.sent
+    assert '{"name": "-q", "value": "water"}' in sent
+    assert "=a, b" in sent
+
+
 async def test_exports_the_items(server, terminal, running):
     async with terminal(server.url) as here:
         await manage_collection(here, "Export it with")
