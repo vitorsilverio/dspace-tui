@@ -1366,3 +1366,82 @@ async def test_a_logo(terminal, admin, studies, tmp_path):
         await here.settle()
         await here.press("down", "enter", "up", "enter")
         assert admin.get_collection_logo(collection) is None
+
+
+# Submissions that start from something, and what goes in them
+
+
+async def import_from(here, option: str) -> None:
+    await log_in(here, "admin@example.org", "admin")
+    await here.press("4", "i")
+    await here.point("OptionList", option)
+    await here.press("enter")
+
+
+async def test_starts_from_a_file(terminal, admin, studies, tmp_path):
+    (tmp_path / "one.bib").write_text("@article{x, title={The tides}, author={Doe, Jane}, year={2020}, journal={J}}")
+    async with terminal(SERVER, size=(150, 60)) as here:
+        await import_from(here, "A file of this computer")
+        here.app.screen.query_one("Input").value = str(tmp_path / "one.bib")
+        await here.press("enter")
+        await choose_found(here, "Everything else")
+        assert "The tides" in here.text and "Doe, Jane" in here.text and "one.bib" in here.text
+
+        await here.point("#form", "License for the readers")
+        await here.press("enter")
+        await here.point("OptionList", "CC0")
+        await here.press("enter")
+        assert "publicdomain/zero" in admin.get_submission(here.app.screen.submission).sections["cclicense"]["uri"]
+        await here.press("enter")
+        await here.point("OptionList", "Creative Commons")
+        await here.press("enter")
+        while here.app.screen.query("OptionList") and not isinstance(here.app.screen, SubmissionScreen):
+            await here.point("OptionList", "No")
+            await here.press("enter")
+        assert "NonCommercial" in here.text
+        admin.delete_submission(here.app.screen.submission)
+
+
+async def test_starts_from_crossref(terminal, admin, studies):
+    async with terminal(SERVER) as here:
+        await import_from(here, "Publications from another service")
+        await here.point("OptionList", "Crossref")
+        await here.press("enter")
+        await here.type("tides")
+        await here.press("enter")
+        assert "The tides of the south  Doe, Jane · 2021" in here.text
+        await here.press("enter", "enter")
+        await choose_found(here, "Articles")
+        assert "The tides of the south" in here.text and "2021-05" in here.text
+        admin.delete_submission(here.app.screen.submission)
+
+
+async def test_the_authors_of_a_submission_are_people(terminal, admin, studies):
+    for name in ("Moon", "Wave"):
+        names = {"dc.title": f"{name}, Ana", "person.familyName": name, "person.givenName": "Ana"}
+        admin.create_item({**names, "dspace.entity.type": "Person"}, studies["Person"])
+    submission = admin.create_submission(studies["Publication"])
+    item = admin.get_submission_item(submission)
+
+    def authors() -> list[str]:
+        return [value.value for value in admin.get_submission(submission).metadata.get("dc.contributor.author", [])]
+
+    async with terminal(SERVER) as here:
+        await log_in(here, "admin@example.org", "admin")
+        await here.app.push_screen(SubmissionScreen(submission))
+        await here.settle()
+        await here.point("#form", "Author")
+        await here.press("enter")
+        await here.type("Berg, Ida")
+        for name in ("Moon", "Wave"):
+            await here.press("ctrl+l")
+            await choose_found(here, name)
+        await here.press("ctrl+s")
+        assert authors() == ["Berg, Ida", "Moon, Ana", "Wave, Ana"]
+        assert len(admin.get_item_relationships(item).objects) == 2
+        await here.press("enter")
+        here.app.screen.query_one("TextArea").text = "Wave, Ana\nBerg, Ida"
+        await here.press("ctrl+s")
+        assert authors() == ["Wave, Ana", "Berg, Ida"]
+        assert len(admin.get_item_relationships(item).objects) == 1
+    admin.delete_submission(submission)

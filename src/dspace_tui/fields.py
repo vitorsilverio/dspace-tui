@@ -18,6 +18,7 @@ from textual.widgets import TextArea
 from textual.widgets.option_list import Option
 
 from dspace_tui import objects
+from dspace_tui.checks import is_virtual
 from dspace_tui.connection import ServerProblem
 from dspace_tui.dialogs import Editor
 
@@ -55,12 +56,19 @@ def access(scope: str | None, visibility: dict[str, str | None] | None, phase: s
     return ((visibility or {}).get("main" if is_main else "other") or "").lower().replace("-", "")
 
 
+def takes_items(field: FormField) -> bool:
+    """Whether the values can be other items, such as the people who wrote a publication."""
+    return field.selectableRelationship is not None and len(field.selectableMetadata) < 2
+
+
 def only_on_the_web(field: FormField, values: Values) -> bool:
-    """Whether this app can't fill it in, because it is about other items or has forms inside."""
+    """Whether this app can't fill it in, because it has forms inside, or items beside several kinds of value."""
+    if takes_items(field):
+        return False
     return (
         not field.selectableMetadata
         or "group" in field.input.get("type", "")
-        or any((value.authority or "").startswith("virtual::") for found in values.values() for value in found)
+        or any(is_virtual(value) for found in values.values() for value in found)
     )
 
 

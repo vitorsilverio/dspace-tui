@@ -93,6 +93,23 @@ async def find_links(client: AsyncDSpaceClient, item: DSpaceObject, name: str) -
     return Links(name, sorted(links, key=lambda one: one.place), page.page.totalElements)
 
 
+async def find_relationship(
+    client: AsyncDSpaceClient, item: DSpaceObject, way: Way, other: DSpaceObject
+) -> Relationship | None:
+    """The relationship that two items already have."""
+    found = await client.find_relationships(way.type, way.name, item, [other], size=1)
+    return next(iter(found.objects), None)
+
+
+async def relate(client: AsyncDSpaceClient, item: DSpaceObject, way: Way, other: DSpaceObject) -> Relationship:
+    left, right = (item, other) if way.is_left else (other, item)
+    return await client.create_relationship(way.type, left, right)
+
+
+def item_line(item: DSpaceObject) -> Content:
+    return Content.assemble(objects.title(item), "  ", (objects.about(item), "$foreground 60%"))
+
+
 class RelationsScreen(ManageScreen):
     """The items that are related to this one."""
 
@@ -104,8 +121,10 @@ class RelationsScreen(ManageScreen):
     NAME = "Related items"
     LIST = NameList
 
-    def __init__(self, obj: DSpaceObject, tab: str):
+    def __init__(self, obj: DSpaceObject, tab: str, only: str = ""):
         super().__init__(obj, tab)
+        # The name of the relationship, for the forms that ask for one of them
+        self.only = only
         self.kind = objects.kind(obj)
         self.ways: list[Way] = []
         self.groups: list[Links] = []
@@ -120,7 +139,7 @@ class RelationsScreen(ManageScreen):
 
     async def find(self) -> tuple[list[Way], list[Links]]:
         client = self.client
-        ways = await ways_of(client, self.kind)
+        ways = [way for way in await ways_of(client, self.kind) if self.only in ("", way.name)]
         names = dict.fromkeys(way.name for way in ways)
         found = none_failed(await together(lambda name: find_links(client, self.obj, name), names))
         return ways, [links for links in found if links.links]
@@ -171,23 +190,17 @@ class RelationsScreen(ManageScreen):
             items = [hit.object for hit in found.hits]
             return [one for one in items if one.uuid not in here and one.uuid != self.obj.uuid]
 
-        def label(item: DSpaceObject) -> Content:
-            return Content.assemble(objects.title(item), "  ", (objects.about(item), "$foreground 60%"))
-
         def chosen(item: DSpaceObject | None) -> None:
             if item:
                 self.change(self.relate, way, item)
 
-        self.app.push_screen(Finder(self.name_of(way), "Type to find it", find, label), chosen)
+        self.app.push_screen(Finder(self.name_of(way), "Type to find it", find, item_line), chosen)
 
     async def relate(self, way: Way, other: DSpaceObject) -> None:
-        client = self.client
-        found = await client.find_relationships(way.type, way.name, self.obj, [other], size=1)
-        if found.page.totalElements:
+        if await find_relationship(self.client, self.obj, way, other):
             # The server would only say that something went wrong
             raise ServerProblem("They are related already.")
-        left, right = (self.obj, other) if way.is_left else (other, self.obj)
-        await client.create_relationship(way.type, left, right)
+        await relate(self.client, self.obj, way, other)
 
     def ask_remove(self, link: Link) -> None:
         here = CopyMetadata.LEFT if link.is_left else CopyMetadata.RIGHT

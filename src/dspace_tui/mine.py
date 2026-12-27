@@ -13,7 +13,6 @@ from dspace import DSpaceObject
 from dspace import PoolTask
 from dspace import Submission
 from dspace import WorkspaceItem
-from dspace.content import CollectionAction
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal
@@ -26,10 +25,11 @@ from dspace_tui.connection import ServerProblem
 from dspace_tui.connection import every
 from dspace_tui.connection import together
 from dspace_tui.details import Details
-from dspace_tui.dialogs import Finder
 from dspace_tui.dialogs import Question
 from dspace_tui.review import ReviewScreen
 from dspace_tui.session import Session
+from dspace_tui.sources import choose_collection
+from dspace_tui.sources import start_from
 from dspace_tui.submission import SubmissionScreen
 from dspace_tui.submission import item_of
 from dspace_tui.widgets import QUIET
@@ -70,6 +70,7 @@ class MyDSpaceScreen(ServerScreen):
     AUTO_FOCUS = "#submissions"
     BINDINGS = [
         Binding("a", "add", "New submission"),
+        Binding("i", "start_from", "Import"),
         Binding("delete,backspace", "delete", "Delete", key_display="del"),
         *QUIET,
     ]
@@ -206,20 +207,13 @@ class MyDSpaceScreen(ServerScreen):
         self.action_reload()
 
     def action_add(self) -> None:
-        def create(collection: DSpaceCollection | None) -> None:
-            if collection:
-                self.start(self.create(collection), "create")
+        choose_collection(self, "Submit to", "", lambda collection: self.start(self.create(collection), "create"))
 
-        async def find(text: str) -> list[DSpaceObject]:
-            # Only the collections where the person may submit
-            page = await self.client.find_authorized_collections(CollectionAction.SUBMIT, query=text or None, size=50)
-            return page.objects
+    def action_start_from(self) -> None:
+        self.start(start_from(self, self.open_new), "create")
 
-        def label(collection: DSpaceObject) -> Content:
-            kind = objects.first(collection, "dspace.entity.type")
-            return Content.assemble(objects.title(collection), (f"  {kind}", "$foreground 60%"))
-
-        self.app.push_screen(Finder("Submit to", "Type to find a collection", find, label), create)
+    def open_new(self, submission: WorkspaceItem) -> None:
+        self.app.push_screen(SubmissionScreen(submission), self.come_back)
 
     async def create(self, collection: DSpaceCollection) -> None:
         try:
@@ -227,7 +221,7 @@ class MyDSpaceScreen(ServerScreen):
         except ServerProblem as problem:
             self.notify(str(problem), title="Not started", severity="error", markup=False)
         else:
-            self.app.push_screen(SubmissionScreen(submission), self.come_back)
+            self.open_new(submission)
 
     def action_delete(self) -> None:
         entry = self.highlighted

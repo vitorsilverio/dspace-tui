@@ -31,8 +31,13 @@ async def test_shows_the_form(form):
         for text in ("Title *", "On light", "2 things are missing", "Add at least one file", "You have to grant it"):
             assert text in here.text
         assert "Physics papers" in here.text
-        # The step that this app doesn't have
         assert "Creative Commons license" in here.text
+
+
+async def test_a_step_that_this_app_does_not_have(server, form):
+    server.depositing.steps.append(("address", "custom-url", None, None))
+    async with form() as here:
+        assert "Address of the page" in here.text
         assert "Only in the web interface" in here.text
 
 

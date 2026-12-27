@@ -13,6 +13,15 @@ Press `4` after you [log in](account.md). **Your submissions** has all of them, 
 Press `a`, type part of the name of the collection, and choose it. Only the collections where you may submit are there. If the
 key is not there, your account may not submit to any.
 
+Press `i` to start from something that has the metadata already:
+
+- **A file of this computer:** DSpace reads the metadata in formats such as BibTeX, RIS, EndNote and CSV, when there is one
+  publication in the file. Any other file, such as a PDF, goes into the submission.
+- **Another service,** such as Crossref, PubMed or ORCID. Choose one, type a title, a name or an identifier, and press `enter`.
+  The server of your repository asks the service, and some of them need a key that its administrators have.
+
+![A publication that Crossref found](import.png)
+
 ## Fill it in
 ![A submission](submission.png)
 
@@ -28,6 +37,16 @@ and go on another day, here or in the web interface.
 - **Lists** show what you may choose. Type to find a value. When you can choose many, `enter` marks each one.
 - **Suggestions** come as you type, when the repository has a vocabulary for the field. Press `tab` to go to them.
 
+### People and other items
+In a repository with [different kinds of item](explore.md#people-projects-and-other-kinds-of-items), some fields take items.
+Press `ctrl+l` in the field to find one, such as an author who has a page. It goes in a line of its own, beside the names that
+you write.
+
+![An author who is in the repository](authors.png)
+
+The order of the lines is the order of the authors. Take a line out, and the item is not related any more. Changing the name in
+the line makes it plain text.
+
 ## Add files
 Press `u` and type the path of the file, or choose it in the tree. Then press `enter` on a file to describe it, choose which one
 opens first, or say who can open it: everyone, everyone from a day on (an embargo), everyone until a day, or only
@@ -36,6 +55,10 @@ administrators. The repository decides which of these it offers. `del` removes a
 ## Ask for a review of someone else
 Some repositories work with [services that review articles](integrations.md#coar-notify). In **Requests to other services**,
 press `enter` and choose who gets the request when the item is in the repository. Choosing one again takes it out.
+
+## A license for the readers
+Some repositories ask for a **Creative Commons license**, which says what others may do with your work. Press `enter` on it,
+choose one and answer the questions. The same key changes it, or takes it out.
 
 ## Send it
 Read the license of the repository and grant it, if it asks for one, and press `ctrl+s`. The item goes to a
@@ -47,5 +70,5 @@ If a reviewer sends it back, it is not sent again, and the reason is beside the 
 Press `del` on a submission that you have not sent. Its files go with it, and there is no way to get them back.
 
 ## Only in the web interface
-Some parts are marked like this: Creative Commons licenses, fields that link to other items, and starting from a file or an
-external service. The submission is the same one, so you can do that part there and come back.
+A few repositories have parts that are marked like this, such as fields with other fields inside. The submission is the same
+one, so you can do that part there and come back.

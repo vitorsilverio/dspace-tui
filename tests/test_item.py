@@ -56,7 +56,11 @@ async def test_closing_the_app_leaves_no_half_of_a_file(server, terminal, folder
         [download] = here.app.downloads.values()
         (download.place / "file").write_text("half")
         download.show_progress(4, 1500)
-        await here.pilot.pause(0.3)
+        # It is drawn a few times in a second, and a busy computer takes longer
+        for _ in range(50):
+            await here.pilot.pause(0.1)
+            if "4 B" in here.text:
+                break
         assert "4 B" in here.text
     assert [path.name for path in folder.iterdir()] == ["config"]
 

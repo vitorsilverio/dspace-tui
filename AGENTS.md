@@ -81,7 +81,9 @@ is something that is still missing here. Logging in at the site of a provider, s
 - `src/dspace_tui/dialogs.py`: the windows on top of a screen. `Editor` stays open until the server accepted what was
   written, so that a refusal or a login that ran out loses nothing. `Question` comes before what can't be undone.
 - `src/dspace_tui/mine.py`, `submission.py`, `fields.py` and `review.py`: the submissions and reviews of who is logged in, the
-  form, the ways to fill in each kind of field, and the decision of the reviewer.
+  form, the ways to fill in each kind of field, and the decision of the reviewer. `sources.py` starts a submission from a file
+  or from another service, `commons.py` chooses its Creative Commons license, and `linked.py` has the values that are other
+  items: DSpace keeps them as relationships, and only the text is in the field.
 - `src/dspace_tui/manage.py`, `metadata.py`, `files.py` and `policies.py`: changing the content. `allowed` asks the server
   what the user may do with an object, and the menus only have that. Before a value is replaced or removed, it is read again,
   so that nobody overwrites what someone else wrote meanwhile.
