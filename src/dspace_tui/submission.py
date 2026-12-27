@@ -34,6 +34,7 @@ from textual.widgets import Static
 from dspace_tui import fields
 from dspace_tui import notify
 from dspace_tui import objects
+from dspace_tui.commons import choose_license
 from dspace_tui.connection import ServerProblem
 from dspace_tui.connection import Upload
 from dspace_tui.connection import every
@@ -43,7 +44,10 @@ from dspace_tui.dialogs import Choice
 from dspace_tui.dialogs import Editor
 from dspace_tui.dialogs import FileChooser
 from dspace_tui.dialogs import Question
+from dspace_tui.linked import LinkEditor
+from dspace_tui.linked import link
 from dspace_tui.motion import uploading
+from dspace_tui.relating import RelationsScreen
 from dspace_tui.rows import FormList
 from dspace_tui.rows import Row
 from dspace_tui.session import Session
@@ -101,6 +105,7 @@ class SubmissionScreen(ServerScreen):
         self.steps: list[SubmissionSection] = []
         self.forms: dict[str, SubmissionForm] = {}
         self.collection: DSpaceCollection | None = None
+        self.item: DSpaceObject | None = None
         self.sent_back = ""
         # What can be asked from other services, each with who does it
         self.services: list[tuple[SubmissionNotifyPattern, list[NotifyService]]] = []
@@ -148,13 +153,13 @@ class SubmissionScreen(ServerScreen):
     ) -> tuple[Submission, list[SubmissionSection], dict[str, SubmissionForm], DSpaceCollection, str]:
         """Everything that the form needs, from the server."""
         client = self.client
-        get = client.get_submission if self.phase == "submission" else client.get_workflow_item
-        submission = await get(self.submission.id)
+        submission = await self.get(self.submission.id)
         definition, item, collection = await asyncio.gather(
             client.get_submission_definition(submission.embedded["submissionDefinition"]["id"]),
             client.get_submission_item(submission),
             client.get_submission_collection(submission),
         )
+        self.item = item
         steps = definition.sections
         with_form = [step.id for step in steps if step.sectionType == "submission-form"]
         forms = {name: await self.find_form(name) for name in with_form}
@@ -165,6 +170,11 @@ class SubmissionScreen(ServerScreen):
         reason = history[-1].partition("reason: ")[2] if history and "Rejected by" in history[-1] else ""
         reason = re.sub(r" on \d{4}-\d\d-\d\dT\S+ \(GMT\)$", "", reason)
         return submission, steps, forms, collection, reason
+
+    async def get(self, number: int) -> Submission:
+        """The submission as it is now."""
+        client = self.client
+        return await (client.get_submission if self.phase == "submission" else client.get_workflow_item)(number)
 
     async def find_form(self, name: str) -> SubmissionForm:
         """The fields of a step.
@@ -218,6 +228,8 @@ class SubmissionScreen(ServerScreen):
                         open=(lambda: self.start(self.show_license(granted, can_change), "license")),
                     ),
                 ]
+            case "cclicense":
+                return [heading, self.commons_row(content or {}, can_change)]
             case "accessCondition":
                 return [heading, *self.access_rows(step, content or {}, can_change)]
             case "duplicates":
@@ -232,6 +244,20 @@ class SubmissionScreen(ServerScreen):
                 rows = [Row(objects.one_line(kind).upper(), objects.one_line(value)) for kind, value in values if value]
                 return [heading, *rows] if rows else []
         return [heading, Row(ON_THE_WEB, "" if not content else "Has something")] if step.mandatory or content else []
+
+    def commons_row(self, content: dict, can_change: bool) -> Row:
+        address, name = content.get("uri"), objects.one_line(content.get("rights"))
+
+        def chosen(new: str | None) -> None:
+            self.change(self.client.set_submission_cc_license, new)
+
+        return Row(
+            "License for the readers",
+            (name or objects.one_line(address)) if address else "None",
+            help="What others may do with your work, such as sharing or changing it."
+            + (f"\n\n{objects.one_line(address)}" if address else ""),
+            open=(lambda: self.start(choose_license(self, bool(address), chosen), "license")) if can_change else None,
+        )
 
     def step_name(self, step: SubmissionSection) -> str:
         same = [other for other in self.steps if other.sectionType == step.sectionType]
@@ -254,6 +280,10 @@ class SubmissionScreen(ServerScreen):
                 continue
             values = fields.values_of(field, content)
             text = "; ".join(objects.one_line(line) for line in fields.lines_of(field, values))
+            if fields.takes_items(field) and not field.selectableMetadata:
+                name = f"relation.{field.selectableRelationship.relationshipType}"
+                count = len((self.item.metadata or {}).get(name, []))
+                text = "" if not count else "1 item" if count == 1 else f"{count:,} items"
             problems = [self.problem(f"/sections/{step.id}/{option.metadata}") for option in field.selectableMetadata]
             row = {
                 "label": fields.name(field),
@@ -417,12 +447,39 @@ class SubmissionScreen(ServerScreen):
         self.run_worker(do(), group="change")
 
     def edit(self, step: SubmissionSection, field: FormField, values: fields.Values) -> None:
+        if fields.takes_items(field):
+            self.edit_items(step, field, values)
+            return
+
         async def send(new: fields.Values) -> None:
             patches = patches_of(f"/sections/{step.id}", self.submission.sections.get(step.id) or {}, new)
             if patches:
                 await self.save(self.client.patch_submission, patches)
 
         self.app.push_screen(fields.editor(field, values, send))
+
+    def edit_items(self, step: SubmissionSection, field: FormField, values: fields.Values) -> None:
+        """A field whose values can be other items."""
+        if not field.selectableMetadata:
+            # It has nothing to write
+            screen = RelationsScreen(self.item, "mine", field.selectableRelationship.relationshipType)
+            self.app.push_screen(screen, lambda _: self.action_reload())
+            return
+        metadata = field.selectableMetadata[0].metadata
+
+        async def change(submission: Submission, new: fields.Values) -> Submission:
+            client = self.client
+            before = fields.values_of(field, (await self.get(submission.id)).sections.get(step.id) or {})
+            wanted = await link(client, self.item, field, before.get(metadata, []), new[metadata])
+            submission = await self.get(submission.id)
+            content = submission.sections.get(step.id) or {}
+            patches = patches_of(f"/sections/{step.id}", content, {metadata: wanted})
+            return await client.patch_submission(submission, patches) if patches else submission
+
+        async def send(new: fields.Values) -> None:
+            await self.save(change, new)
+
+        self.app.push_screen(LinkEditor(field, values, send, objects.kind(self.item)))
 
     async def show_license(self, granted: bool, can_change: bool) -> None:
         try:

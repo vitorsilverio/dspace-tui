@@ -63,9 +63,11 @@ def test_who_may_change_a_step(scope, visibility, phase, expected):
     assert fields.access(scope, visibility, phase) == expected
 
 
-def test_links_to_other_items_are_only_on_the_web():
+def test_links_to_other_items_need_a_field_for_them():
     field = a_field("dc.contributor.author")
     linked = {"dc.contributor.author": [Metadata(value="Doe, Jane", authority="virtual::12")]}
     assert fields.only_on_the_web(field, linked)
     assert not fields.only_on_the_web(field, {})
+    field = a_field("dc.contributor.author", selectableRelationship={"relationshipType": "isAuthorOfPublication"})
+    assert not fields.only_on_the_web(field, linked)
     assert fields.only_on_the_web(a_field("dc.title", kind="inline-group"), {})

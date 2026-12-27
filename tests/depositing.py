@@ -56,6 +56,32 @@ CONDITIONS = [
 ]
 
 
+LICENSES = [
+    {
+        "id": "standard",
+        "name": "Creative Commons",
+        "fields": [
+            {
+                "id": "commercial",
+                "label": "cc-license.commercial.label",
+                "enums": [
+                    {"id": "y", "label": "cc-license.commercial.option.yes.label"},
+                    {"id": "n", "label": "cc-license.commercial.option.no.label"},
+                ],
+            },
+            {"id": "jurisdiction", "label": "Where", "enums": [{"id": "us", "label": "US"}]},
+            {"id": "extra", "label": "cc-license.new.label", "enums": [{"id": "a", "label": "A"}, {"id": "b"}]},
+        ],
+    },
+    {"id": "zero", "name": "CC0", "fields": []},
+]
+
+
+def a_list(name: str, found: list[dict]) -> tuple[int, dict]:
+    page = {"number": 0, "size": 100, "totalPages": 1, "totalElements": len(found)}
+    return 200, {"_embedded": {name: found}, "_links": {}, "page": page}
+
+
 @dataclass
 class Depositing:
     """What is not in the repository yet. Everything belongs to the only user of the server."""
@@ -72,8 +98,17 @@ class Depositing:
     history: list[str] = field(default_factory=list)
     has_review: bool = True
     steps: list[tuple] = field(default_factory=lambda: list(STEPS))
+    fields: list[dict] = field(default_factory=lambda: list(FIELDS))
+    # The kind of the items, on a server that has kinds
+    kind: str = ""
+    # What the person can bring from other services, by the kind of item
+    sources: dict[str, list[str]] = field(default_factory=lambda: {"none": ["crossref", "myService"]})
+    entries: list[dict] = field(default_factory=list)
+    licenses: list[dict] = field(default_factory=lambda: list(LICENSES))
     # What the reviewer sent
     decisions: list[dict[str, list[str]]] = field(default_factory=list)
+    # What was looked for in each service
+    asked: list[tuple[str, str]] = field(default_factory=list)
     # How many times the server still mixes up the forms
     mixed_up: int = 0
 
@@ -128,7 +163,31 @@ class Depositing:
             return 404, b""
         if found := re.fullmatch(r"workflow/(\w+)s/(\d+)(/\w+)?", path):
             return self.review(method, (found[1], int(found[2])), found[3], body)
+        if found := re.fullmatch(r"integration/externalsources/(\w+)/entries", path):
+            self.asked.append((found[1], query["query"][0]))
+            return a_list("externalSourceEntries", self.entries)
         match method, path:
+            case "GET", "core/entitytypes/search/findAllByAuthorizedExternalSource":
+                return a_list("entitytypes", [{"id": n, "label": kind} for n, kind in enumerate(self.sources)])
+            case "GET", "integration/externalsources" | "integration/externalsources/search/findByEntityType":
+                names = self.sources[query.get("entityType", ["none"])[0]]
+                return a_list("externalsources", [{"id": name, "name": name} for name in names])
+            case "GET", "config/submissioncclicenses":
+                return a_list("submissioncclicenses", self.licenses)
+            case "GET", "config/submissioncclicenseUrls/search/rightsByQuestions":
+                answers = "-".join(query[name][0] for name in sorted(query) if name.startswith("answer_"))
+                address = f"https://creativecommons.org/{query['license'][0]}/{answers}"
+                return 200, {"url": address, "type": "submissioncclicenseUrl"}
+            case "POST", "submission/workspaceitems" if b"filename=" in body:
+                name = re.search(rb'filename="([^"]+)"', body)[1].decode()
+                if name == "many.bib":
+                    return 422, {"status": 422, "message": "Unprocessable or invalid entity"}
+                new = self.add(100, dc_title="What the file says")
+                new["sections"]["upload"]["files"].append(self.a_file(name))
+                return 200, {"_embedded": {"workspaceitems": [self.with_errors(new)]}}
+            case "POST", "submission/workspaceitems" if b"entryValues" in body:
+                self.asked.append(("start", body.decode().rsplit("/", 1)[1]))
+                return 201, self.with_errors(self.add(100, dc_title="What the service says"))
             case "POST", "submission/workspaceitems":
                 return 201, self.with_errors(self.add(100))
             case "POST", "workflow/workflowitems":
@@ -165,7 +224,7 @@ class Depositing:
                 self.mixed_up -= 1
                 return 200, {"id": "other", "name": "other", "rows": [{"fields": [form_field("Wrong", "dc.wrong")]}]}
             case "GET", "config/submissionforms/describe":
-                return 200, {"id": "describe", "name": "describe", "rows": [{"fields": [one]} for one in FIELDS]}
+                return 200, {"id": "describe", "name": "describe", "rows": [{"fields": [one]} for one in self.fields]}
             case "GET", "config/submissionuploads/upload":
                 return 200, {"id": "upload", "name": "upload", "accessConditionOptions": CONDITIONS}
             case "GET", "config/submissionuploads/upload/metadata":
@@ -184,6 +243,8 @@ class Depositing:
         sections = submission["sections"]
         if part == "/item":
             metadata = {**sections["describe"]}
+            if self.kind:
+                metadata["dspace.entity.type"] = [value(self.kind)]
             if self.history:
                 metadata["dc.description.provenance"] = [value(text) for text in self.history]
             item = {"id": "item-25", "uuid": "item-25", "type": "item", "metadata": metadata, "handle": None}
@@ -200,6 +261,8 @@ class Depositing:
         if method == "PATCH":
             for patch in json.loads(body):
                 self.patch(sections, patch["path"].split("/")[2:], patch["op"], patch.get("value"))
+            if address := sections.get("cc", {}).get("uri"):
+                sections["cc"]["rights"] = f"License {address.rsplit('/', 2)[1]}"
         return 200, self.with_errors(submission)
 
     @staticmethod

@@ -239,13 +239,21 @@ class Finder(ModalScreen[DSpaceObject | None]):
 
     def compose(self) -> ComposeResult:
         with VerticalScroll(classes="box dialog", can_focus=False) as dialog:
-            dialog.border_title = self.title_text
+            dialog.border_title = Content(self.title_text)
             yield Input(placeholder=self.placeholder, classes="box")
             yield ServerList(classes="box")
         yield Footer()
 
     def on_mount(self) -> None:
+        self.begin()
+
+    def begin(self) -> None:
+        """What is there before the person writes."""
         self.load()
+
+    @property
+    def words(self) -> str:
+        return self.query_one(Input).value.strip()
 
     def load(self) -> None:
         self.run_worker(self._load(), exclusive=True)
@@ -255,7 +263,7 @@ class Finder(ModalScreen[DSpaceObject | None]):
         if not self.found:
             widget.say("Loading…")
         try:
-            self.found = await self.app.ask(self.find, self.query_one(Input).value.strip())
+            self.found = await self.app.ask(self.find, self.words)
         except ServerProblem as problem:
             self.found = []
             widget.say(str(problem), "$text-error")
@@ -268,11 +276,18 @@ class Finder(ModalScreen[DSpaceObject | None]):
         widget.highlighted = 0
 
     def on_input_changed(self) -> None:
+        self.typed()
+
+    def on_input_submitted(self) -> None:
+        self.entered()
+
+    def typed(self) -> None:
+        """What happens while the person writes."""
         if self.timer:
             self.timer.stop()
         self.timer = self.set_timer(self.PAUSE, self.load)
 
-    def on_input_submitted(self) -> None:
+    def entered(self) -> None:
         self.query_one(ServerList).focus()
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
@@ -292,13 +307,16 @@ class FileChooser(ModalScreen[Path | None]):
 
     BINDINGS = [Binding("escape", "dismiss(None)", "Back")]
 
-    def __init__(self, title: str = "Add a file"):
+    def __init__(self, title: str = "Add a file", hint: str = ""):
         super().__init__()
         self.title_text = title
+        self.hint = hint
 
     def compose(self) -> ComposeResult:
         with VerticalScroll(classes="box dialog", can_focus=False) as dialog:
-            dialog.border_title = self.title_text
+            dialog.border_title = Content(self.title_text)
+            if self.hint:
+                yield Static(self.hint, classes="note", markup=False)
             yield Input(placeholder="Its path, or choose it below", classes="box")
             yield FileTree(Path.home(), classes="box")
             yield Status(classes="message")

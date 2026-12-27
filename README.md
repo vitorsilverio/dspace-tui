@@ -36,8 +36,9 @@ app asks for one and shows the servers that you used before.
 - **Your account:** press `l` to log in with a password, LDAP, or in the browser through Shibboleth, OpenID Connect, ORCID or
   SAML. You then see what your groups may see, and what you may do in the site.
 - **My DSpace:** after the login, your submissions, whether they are not sent, in review or in the repository, and the
-  reviews that you can do. Press `a` to start a submission. The form has the fields that the collection asks for, and saves
-  each one as you go.
+  reviews that you can do. Press `a` to start a submission, or `i` to start one from a file, such as BibTeX, or from
+  another service, such as Crossref. The form has the fields that the collection asks for, with the people of the repository
+  as authors and the Creative Commons licenses, and saves each one as you go.
 - **Reviews:** take one, look at the item and its files, and approve it, send it back with a reason, edit it, rate it or
   choose the reviewer. It depends on what the step of the workflow lets you do.
 - **Waiting submissions:** administrators see how long each one waits and who has it. They can give the reviews to someone
@@ -79,7 +80,7 @@ app asks for one and shows the servers that you used before.
 | `escape` | Go back |
 | `e` | Manage an item, a collection or a community |
 | `t` | Statistics |
-| `a` | Start a submission, in My DSpace |
+| `a` `i` | Start a submission, or import one, in My DSpace |
 | `u` | Add a file to a submission |
 | `ctrl+s` | Save what you write, or send the submission |
 | `l` | Log in, or see your account and log out |
@@ -105,6 +106,7 @@ The footer shows the other keys of each screen, and the mouse works too.
 | 0.10.0 | Metadata check-up: what is missing or wrong in the items, corrected many at once, with a way back |
 | 0.11.0 | Repeated items: find them, compare them and make one of each group, without deleting anything |
 | 0.12.0 | Content: versions, relations with other items, other collections, logos and item templates |
+| 0.13.0 | Submissions that start from a file or from another service, with a Creative Commons license and links to people |
 | 1.0.0 | Everything that an administrator does in the web interface that makes sense in a terminal |
 
 The [milestones](https://github.com/vitorsilverio/dspace-tui/milestones) show what is done.

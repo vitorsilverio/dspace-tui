@@ -1,8 +1,8 @@
 #!/bin/bash
 set -e
 cd /dspace/config
-# Turns on what DSpace ships in comments: the step for COAR Notify in a submission
-sed -i '/submission-process name="traditional"/,/<\/submission-process>/ s#<!-- *\(<step id="coarnotify"/>\) *-->#\1#' item-submission.xml
+# Turns on what DSpace ships in comments: the steps for COAR Notify and Creative Commons in a submission
+sed -i '/submission-process name="traditional"/,/<\/submission-process>/ s#<!-- *\(<step id="\(coarnotify\|cclicense\)"/>\) *-->#\1#' item-submission.xml
 if [ ! -f /tmp/configured ]; then
   # Items only get a DOI when someone asks for it. Nothing sends them to DataCite
   sed -i '/<\/beans>/d' spring/api/identifier-service.xml
