@@ -221,8 +221,8 @@ class Client(AsyncDSpaceClient):
                 places = [value.get("place") for value in found.get(field, [])]
                 if places != list(range(len(places))):
                     raise ServerProblem(
-                        f"The server hides some values of {field} from you, so nothing was changed. The change could go "
-                        "to the wrong value. An administrator of the site sees all of them."
+                        f"The server hides some values of {field} from you, so nothing was changed. The change could "
+                        "go to the wrong value. An administrator of the site sees all of them."
                     )
 
 
