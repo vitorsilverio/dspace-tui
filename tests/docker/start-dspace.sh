@@ -1,8 +1,11 @@
 #!/bin/bash
 set -e
 cd /dspace/config
-# Turns on what DSpace ships in comments: the steps for COAR Notify and Creative Commons in a submission
-sed -i '/submission-process name="traditional"/,/<\/submission-process>/ s#<!-- *\(<step id="\(coarnotify\|cclicense\)"/>\) *-->#\1#' item-submission.xml
+# Turns on what DSpace ships in comments: the steps for COAR Notify, for Creative Commons and for what the publisher allows,
+# which had another name before DSpace 10, and the one for the address of the page of a person
+steps='coarnotify\|cclicense\|opfPolicies\|sherpaPolicies\|custom-url'
+sed -i "/submission-process name=\"\(traditional\|Person\|admin-person-edit\)\"/,/<\/submission-process>/ \
+  s#<!-- *\(<step id=\"\($steps\)\"/>\) *-->#\1#" item-submission.xml
 if [ ! -f /tmp/configured ]; then
   # Items only get a DOI when someone asks for it. Nothing sends them to DataCite
   sed -i '/<\/beans>/d' spring/api/identifier-service.xml

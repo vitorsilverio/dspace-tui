@@ -3,6 +3,7 @@
 import asyncio
 import copy
 import io
+import json
 import re
 import threading
 from collections.abc import Awaitable
@@ -35,6 +36,15 @@ AT_ONCE = 8
 
 class ServerProblem(Exception):
     """The server could not be reached or gave no useful answer. The message is for the person to read."""
+
+
+class Refused(ServerProblem):
+    """The server didn't take a change of an item, because more would be wrong with it than before."""
+
+    def __init__(self, problems: list[tuple[str, str]]):
+        super().__init__("The server doesn't accept this value.")
+        # The name of each problem, and its place in the form
+        self.problems = problems
 
 
 class LoginNeeded(ServerProblem):
@@ -117,11 +127,22 @@ async def ask(function: Callable[..., Awaitable[T]], *args: Any, **kwargs: Any) 
     except DSpaceSessionExpiredError as error:
         raise LoginEnded(explain(error)) from error
     except DSpaceApiError as error:
+        if error.dspace_error.status == 422 and (problems := problems_in(error.dspace_error.message)):
+            raise Refused(problems) from error
         # The server answers 403 and not 401 to someone who is logged in and still may not
         problem = LoginNeeded if error.dspace_error.status == 401 else ServerProblem
         raise problem(explain(error)) from error
     except Exception as error:
         raise ServerProblem(explain(error)) from error
+
+
+def problems_in(message: str | None) -> list[tuple[str, str]]:
+    """What the server says that would be wrong with an item, each with its place in the form."""
+    try:
+        found = json.loads(message or "")
+        return [(one["message"], path) for one in found for path in one["paths"]]
+    except (ValueError, TypeError, KeyError):
+        return []
 
 
 def explain(error: Exception) -> str:

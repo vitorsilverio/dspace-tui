@@ -7,8 +7,10 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from dspace import DSpaceApiError
 from dspace import DSpaceBitstream
 from dspace import DSpaceObject
+from dspace import EditItemMode
 from dspace import Identifier
 from dspace.content import CollectionAction
 from platformdirs import user_downloads_path
@@ -55,6 +57,7 @@ from dspace_tui.relating import ways_in_use
 from dspace_tui.search import RelatedScreen
 from dspace_tui.session import Session
 from dspace_tui.statistics import StatisticsScreen
+from dspace_tui.submission import SubmissionScreen
 from dspace_tui.versions import Versions
 from dspace_tui.versions import VersionsScreen
 from dspace_tui.versions import find_versions
@@ -63,9 +66,12 @@ from dspace_tui.widgets import ServerList
 from dspace_tui.widgets import ServerScreen
 from dspace_tui.widgets import TopBar
 
+# Not a feature of the server. It says which forms there are for the person
+FORMS = "forms"
 # What someone may do with an item, by the feature of the server that allows it
 MANAGE = {
     "canEditMetadata": "Edit the metadata…",
+    FORMS: "Edit it with the form…",
     "canManageBitstreamBundles": "Files…",
     "canManagePolicies": "Permissions…",
     "canManageRelationships": "Related items…",
@@ -146,6 +152,8 @@ class ItemScreen(ServerScreen):
         # The items that its metadata leads to
         self.linked: frozenset[str] = frozenset()
         self.versions = Versions()
+        # The ways to edit it with the form of a submission, which came with DSpace 10
+        self.modes: list[EditItemMode] = []
         # Whether the lists that have it are old now
         self.changed = False
 
@@ -203,8 +211,11 @@ class ItemScreen(ServerScreen):
 
     async def find_permissions(self, session: Session) -> frozenset[str]:
         client = self.client
-        features = [name for name in MANAGE if name != "quality" and name not in ASKS]
+        features = [name for name in MANAGE if name not in ("quality", FORMS) and name not in ASKS]
         may = await allowed(client, session.user, self.item, *features, "administratorOf")
+        with suppress(DSpaceApiError):
+            self.modes = (await client.get_edit_modes(self.item, size=100)).objects
+            may |= {FORMS} if self.modes else set()
         if "canSeeQA" in session.may:
             sources, asks = await together(
                 lambda ask: ask(self.item), (client.get_quality_sources, client.get_correction_types)
@@ -380,6 +391,8 @@ class ItemScreen(ServerScreen):
     def manage(self, chosen: str | None) -> None:
         client = self.client
         match chosen:
+            case "forms":
+                self.choose_form()
             case "canEditMetadata":
                 self.app.push_screen(MetadataScreen(self.item, self.tab), self.come_back)
             case "canManageBitstreamBundles":
@@ -414,6 +427,27 @@ class ItemScreen(ServerScreen):
                 self.start(self.ask_delete(), "delete")
             case action if action in batch.ACTIONS:
                 batch.start(self, action, self.item)
+
+    def choose_form(self) -> None:
+        """Most people have one, and an administrator can have another."""
+
+        def chosen(name: str | None) -> None:
+            if name is not None:
+                self.start(self.open_form(name), "form")
+
+        if len(self.modes) == 1:
+            chosen(self.modes[0].name)
+        else:
+            choices = {mode.name: objects.one_line(mode.label) or objects.readable(mode.name) for mode in self.modes}
+            self.app.push_screen(Choice("Which form", choices), chosen)
+
+    async def open_form(self, name: str) -> None:
+        try:
+            form = await self.app.ask(self.client.get_edit_item, self.item, name)
+        except ServerProblem as problem:
+            self.notify(str(problem), severity="error", markup=False)
+        else:
+            self.app.push_screen(SubmissionScreen(form, self.tab), self.come_back)
 
     async def ask_delete(self) -> None:
         """The items that are related to it can keep what they show of it, such as the name of an author."""

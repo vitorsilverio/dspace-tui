@@ -1,5 +1,5 @@
-"""The other services that DSpace talks to: ORCID, OpenAIRE, Crossref, Creative Commons, an OAI-PMH server and the inbox
-of COAR Notify.
+"""The other services that DSpace talks to: ORCID, OpenAIRE, Crossref, Creative Commons, Open Policy Finder, an OAI-PMH
+server and the inbox of COAR Notify.
 
 They know only what the tests need. Most of it comes from the tests of dspace-client.
 """
@@ -34,6 +34,34 @@ CROSSREF = {
     "author": [{"given": "Jane", "family": "Doe"}],
     "issued": {"date-parts": [[2021, 5]]},
     "type": "journal-article",
+}
+# Open Policy Finder knows one journal
+POLICY = {
+    "title": [{"title": "Journal of Tides"}],
+    "issns": [{"issn": "1234-5679"}],
+    "publishers": [{"publisher": {"name": [{"name": "Test Press"}]}}],
+    "system_metadata": {"id": 1, "uri": "http://services:9000/policies/1"},
+    "publisher_policy": [
+        {
+            "open_access_prohibited": "no",
+            "urls": [{"url": "http://services:9000/rules", "description": "Rules for authors"}],
+            "permitted_oa": [
+                {
+                    "article_version": ["accepted"],
+                    "embargo": {"amount": 12, "units": "months"},
+                    "conditions": ["The published source must be acknowledged"],
+                    "location": {
+                        "location_phrases": [{"phrase": "Institutional Repository"}, {"phrase": "Author's Homepage"}]
+                    },
+                    "license": [{"license_phrases": [{"phrase": "CC BY-NC"}]}],
+                },
+                {
+                    "article_version": ["submitted"],
+                    "location": {"location_phrases": [{"phrase": "Preprint Repository"}]},
+                },
+            ],
+        }
+    ],
 }
 # The API of Creative Commons, which newer versions of DSpace don't need any more
 CC_LICENSES = (
@@ -108,6 +136,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_body(oai(query), "text/xml")
         elif url.path.startswith("/cc/"):
             self.send_body(creative_commons(url.path, query), "text/xml")
+        elif url.path == "/policies":
+            self.send_json({"items": [POLICY] if "1234-5679" in str(query) else []})
         elif url.path == "/crossref":
             self.send_json({"status": "ok", "message": {"total-results": 1, "items": [CROSSREF]}})
         elif url.path.startswith("/crossref/"):
