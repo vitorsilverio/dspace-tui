@@ -112,6 +112,9 @@ class Answers:
         self.asked: list[tuple[str, str, dict]] = []
         self.projection = projection
         self.places = places
+        self.levels: dict[int, int] = {}
+        # The changes, as they came
+        self.sent: list[dict] = []
         monkeypatch.setattr(AsyncDSpaceClient, "_request", self.request)
 
     async def request(self, method, path, **options):
@@ -120,7 +123,10 @@ class Answers:
         if "projection" in params and self.projection != 200:
             error = {"status": self.projection, "error": "Error", "message": "", "path": path}
             raise DSpaceApiError(DSpaceError(timestamp=datetime.now(UTC), **error))
-        values = [{"value": str(place), "place": place} for place in self.places]
+        self.sent += options.get("json") or []
+        values = [
+            {"value": str(place), "place": place, "securityLevel": self.levels.get(place)} for place in self.places
+        ]
         return httpx.Response(200, json={**ITEM, "metadata": {"dc.title": values}})
 
     def changes(self) -> int:
@@ -180,3 +186,40 @@ async def test_changes_nothing_with_hidden_values(monkeypatch, places):
     client.sees_all_levels = True
     await client.update_item_metadata("1", [replacing()])
     assert answers.changes() == 2
+
+
+@pytest.mark.parametrize(
+    ("patches", "sent"),
+    [
+        ([("replace", "1", "New")], [("New", 2)]),
+        ([("remove", "0", None), ("replace", "0", "New")], [None, ("New", 2)]),
+        ([("add", "-", "Other"), ("replace", "0", "New")], [("Other", None), ("New", None)]),
+        ([("add", "0", "Other"), ("replace", "2", "New")], [("Other", None), ("New", 2)]),
+        ([("move", "0", "1"), ("replace", "0", "New")], [None, ("New", 2)]),
+        ([("replace", "7", "New")], [("New", None)]),
+    ],
+)
+async def test_says_the_level_of_the_value_that_changes(monkeypatch, patches, sent):
+    answers = Answers(monkeypatch)
+    answers.levels = {1: 2}
+    client = Client("http://localhost/server")
+    made = []
+    for op, place, what in patches:
+        path = f"/metadata/dc.title/{place}"
+        if op == "move":
+            made.append(MetadataPatch(op=op, path=path, from_field=f"/metadata/dc.title/{what}"))
+        else:
+            made.append(MetadataPatch(op=op, path=path, value=Metadata(value=what) if what else None))
+    await client.update_item_metadata("1", made)
+    values = [one.get("value") for one in answers.sent]
+    assert [value and (value["value"], value.get("securityLevel")) for value in values] == sent
+
+
+async def test_a_field_that_is_sent_whole_keeps_the_levels(monkeypatch):
+    answers = Answers(monkeypatch, places=(0, 1, 2))
+    answers.levels = {1: 2, 2: 1}
+    client = Client("http://localhost/server")
+    # The first one went away, and the last one has another text
+    new = [Metadata(value="1"), Metadata(value="0"), Metadata(value="Other")]
+    await client.update_item_metadata("1", [MetadataPatch(op="replace", path="/metadata/dc.title", value=new)])
+    assert [one.get("securityLevel") for one in answers.sent[0]["value"]] == [2, None, 1]

@@ -34,6 +34,8 @@ class Change:
     place: int
     old: Metadata
     new: str | None
+    # Who can see it, which the server has as a number. Most values have none
+    level: int | None = None
 
 
 @dataclass
@@ -52,6 +54,16 @@ def texts_in(item: DSpaceObject, field: str) -> list[str | None]:
 
 def path_of(field: str, place: int | str) -> str:
     return f"/metadata/{field}/{place}"
+
+
+def add_again(field: str, value: Metadata, level: int | None) -> MetadataPatch:
+    """Add a value with the level of security that it had. Without it, everyone would see the value."""
+    patch = MetadataPatch(op=PatchOperation.ADD, path=path_of(field, "-"), value=value)
+    if level is None:
+        return patch
+    # The model of a value has no level, and drops it from one that is checked
+    new = {**value.model_dump(mode="json", exclude_none=True), "securityLevel": level}
+    return MetadataPatch.model_construct(op=patch.op, path=patch.path, value=new, from_field=None)
 
 
 def with_text(value: Metadata, text: str | None) -> Metadata:
@@ -91,8 +103,7 @@ def undo_plan(edit: Edit) -> list[MetadataPatch]:
             replaces.append(MetadataPatch(op=PatchOperation.REPLACE, path=path, value=value))
     for change in gone:
         # The server only adds at the end, and loses the order when it adds after a move
-        value = with_text(change.old, change.old.value)
-        adds.append(MetadataPatch(op=PatchOperation.ADD, path=path_of(change.field, "-"), value=value))
+        adds.append(add_again(change.field, with_text(change.old, change.old.value), change.level))
         end = many[change.field]
         many[change.field] += 1
         if change.place < end:
@@ -180,7 +191,13 @@ class History:
                     history.steps[history.many] = line
                     continue
                 changes = [
-                    Change(one["field"], one["place"], Metadata(**{"value": None, **one["old"]}), one["new"])
+                    Change(
+                        one["field"],
+                        one["place"],
+                        Metadata(**{"value": None, **one["old"]}),
+                        one["new"],
+                        one.get("level"),
+                    )
                     for one in line["changes"]
                 ]
                 history.edits[line["item"]] = Edit(line["item"], line["title"], changes, line["after"])
@@ -210,6 +227,9 @@ async def apply(client: AsyncDSpaceClient, history: History, uuid: str, changes:
         now = values_in(item, change.field)[change.place : change.place + 1]
         if [same_part(value) for value in now] != [same_part(change.old)]:
             raise ServerProblem(CHANGED_MEANWHILE)
+    if any(change.new is None for change in changes):
+        levels = await client.levels_of(uuid)
+        changes = [replace(change, level=levels.get((change.field, change.place))) for change in changes]
     patches, edit = plan(item, changes)
     history.add(edit)
     try:
