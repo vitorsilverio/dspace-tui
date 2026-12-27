@@ -21,6 +21,7 @@ from dspace import PatchOperation
 
 from dspace_tui import objects
 from dspace_tui.changes import History
+from dspace_tui.changes import add_again
 from dspace_tui.changes import path_of
 from dspace_tui.changes import with_text
 from dspace_tui.checks import OF_THE_SERVER
@@ -48,6 +49,8 @@ class Whole:
     collection: DSpaceObject | None
     # The files that everyone can open
     opened: set[str]
+    # The levels of security of the values that have one, by the field and the place
+    levels: dict[tuple[str, int], int] = field(default_factory=dict)
 
     @property
     def uuid(self) -> str:
@@ -87,7 +90,7 @@ async def read_whole(client: AsyncDSpaceClient, uuid: str) -> Whole:
     item = await client.get_item(uuid)
     files = await main_files(client, item)
     opened = {file.uuid for file in files if await everyone_opens(client, file)}
-    return Whole(item, files, await client.get_item_owning_collection(item), opened)
+    return Whole(item, files, await client.get_item_owning_collection(item), opened, await client.levels_of(uuid))
 
 
 def same_file(one: DSpaceBitstream, other: DSpaceBitstream) -> bool:
@@ -143,7 +146,8 @@ def parts_of(keep: Whole, others: Sequence[Whole]) -> list[Part]:
         values, files = only_in(other, [keep])
         for name, value in values:
             is_usual = name not in has or bool(MANY.match(name))
-            part = Part("value", objects.one_line(name), objects.one_line(value.value), (name, value), is_usual)
+            level = other.levels.get((name, values_in(other.item, name).index(value)))
+            part = Part("value", objects.one_line(name), objects.one_line(value.value), (name, value, level), is_usual)
             parts.setdefault(part.uuid, part)
         for file in other.files:
             size = objects.file_size(file.sizeBytes)
@@ -182,8 +186,8 @@ async def steps_of(
     """Everything to do. Withdrawing the others is the last, when all that they had is in the one that stays."""
     known = {one.full_name for one in await metadata_fields(client)}
     values = [
-        {"field": name, "value": with_text(value, value.value).model_dump(exclude_none=True)}
-        for name, value in (part.what for part in parts if part.kind == "value")
+        {"field": name, "value": with_text(value, value.value).model_dump(exclude_none=True), "level": level}
+        for name, value, level in (part.what for part in parts if part.kind == "value")
     ]
     if REPLACES in known:
         values += [{"field": REPLACES, "value": {"value": other.address}} for other in others if other.address]
@@ -222,11 +226,7 @@ async def do_step(client: AsyncDSpaceClient, history: History, step: Step) -> No
             return
         case "values":
             patches = [
-                MetadataPatch(
-                    op=PatchOperation.ADD,
-                    path=path_of(one["field"], "-"),
-                    value=Metadata(**{"value": "", **one["value"]}),
-                )
+                add_again(one["field"], Metadata(**{"value": "", **one["value"]}), one.get("level"))
                 for one in what["values"]
             ]
             do = lambda: client.update_item_metadata(step.item, patches)  # noqa: E731

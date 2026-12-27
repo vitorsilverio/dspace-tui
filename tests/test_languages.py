@@ -9,12 +9,16 @@ from dspace import PatchOperation
 
 from dspace_tui.changes import Change
 from dspace_tui.changes import History
+from dspace_tui.changes import add_again
 from dspace_tui.changes import apply
 from dspace_tui.changes import undo
 from dspace_tui.connection import ServerProblem
 from dspace_tui.connection import open_client
 from dspace_tui.joining import Step
 from dspace_tui.joining import do_step
+from dspace_tui.joining import parts_of
+from dspace_tui.joining import read_whole
+from dspace_tui.joining import steps_of
 from dspace_tui.joining import undo_step
 from dspace_tui.manage import fetch
 from dspace_tui.manage import patches_of
@@ -145,3 +149,89 @@ async def test_joins_and_undoes(client, things):
     assert texts(await fetch(client, item)) == [*VALUES, ("Licht", "de")]
     await undo_step(client, history, 1)
     assert texts(await fetch(client, item)) == VALUES
+
+
+# Who can see each value. Only DSpace 10 has it
+
+
+@pytest.fixture
+async def restricted(client, things):
+    """An item with values that only some people see, by their numbers."""
+    if not client.knows_all:
+        pytest.skip("Everyone sees all the values")
+    item = await client.create_item({"dc.title": "Restricted"}, things["collection"])
+    values = [("For the group", 1), ("For administrators", 2), ("For everyone", None)]
+    patches = [add_again(FIELD, Metadata(value=text), level) for text, level in values]
+    await client.update_item_metadata(item, patches)
+    assert await levels(client, item) == values
+    return item
+
+
+async def levels(client, item, kind: str = "items") -> list[tuple[str, int | None]]:
+    found = (await client._request("GET", f"api/core/{kind}/{item.uuid}")).json()["metadata"].get(FIELD, [])
+    return [(value["value"], value.get("securityLevel")) for value in found]
+
+
+async def test_a_change_keeps_who_sees_a_value(client, restricted, terminal):
+    async with terminal(SERVER) as here:
+        await here.app.log_in(lambda new: new.login("admin@example.org", "admin"))
+        await here.settle()
+        await here.app.push_screen(MetadataScreen(restricted, "home"))
+        await here.settle()
+        await here.point("#form", "For the group")
+        await here.press("enter")
+        await here.type(" of readers")
+        await here.press("ctrl+s")
+        assert "For the group of readers" in here.text
+    remove = MetadataPatch(op=PatchOperation.REMOVE, path=f"/metadata/{FIELD}/0")
+    # The second one is the first by now
+    new = MetadataPatch(op=PatchOperation.REPLACE, path=f"/metadata/{FIELD}/0", value=Metadata(value="New"))
+    assert (await levels(client, restricted))[0] == ("For the group of readers", 1)
+    await client.update_item_metadata(restricted, [remove, new])
+    assert await levels(client, restricted) == [("New", 2), ("For everyone", None)]
+
+
+async def test_the_other_things_keep_who_sees_a_value(client, things, restricted):
+    for kind in ("itemtemplate", "collection", "bitstream"):
+        await update(client, things[kind], [add_again(FIELD, Metadata(value="For the group"), 1)])
+        new = MetadataPatch(op=PatchOperation.REPLACE, path=f"/metadata/{FIELD}/4", value=Metadata(value="New"))
+        move = MetadataPatch(op=PatchOperation.MOVE, path=f"/metadata/{FIELD}/0", from_field=f"/metadata/{FIELD}/4")
+        await update(client, things[kind], [new, move])
+        assert (await levels(client, things[kind], f"{kind}s"))[:2] == [("New", 1), (VALUES[0][0], None)], kind
+
+
+async def test_undoing_keeps_who_sees_a_value(client, restricted):
+    before = await levels(client, restricted)
+    values = values_in(await fetch(client, restricted), FIELD)
+    history = History.start(SERVER, "Test")
+    changes = [Change(FIELD, 0, values[0], "Group"), Change(FIELD, 1, values[1], None)]
+    await apply(client, history, restricted.uuid, changes)
+    assert await levels(client, restricted) == [("Group", 1), before[2]]
+    history = History.load(history.path)
+    await undo(client, history, history.edits[restricted.uuid])
+    assert await levels(client, restricted) == before
+
+
+async def test_joining_keeps_who_sees_a_value(client, things, restricted):
+    keep = await client.create_item({"dc.title": "Kept"}, things["collection"])
+    whole, other = await read_whole(client, keep.uuid), await read_whole(client, restricted.uuid)
+    parts = [part for part in parts_of(whole, [other]) if part.label == FIELD]
+    history = History.start(SERVER, "Test")
+    for step in await steps_of(client, whole, [], parts):
+        await do_step(client, history, step)
+    assert await levels(client, keep) == await levels(client, restricted)
+
+
+async def test_a_submission_keeps_who_sees_a_value(client, things, restricted):
+    submission = await client.create_submission(things["collection"])
+    item = await client.get_submission_item(submission)
+    step = "traditionalpagetwo"
+    values = [{"value": "For the group", "securityLevel": 1}, {"value": "For everyone"}]
+    change = {"op": "add", "path": f"/sections/{step}/{FIELD}", "value": values}
+    await client._request("PATCH", f"api/submission/workspaceitems/{submission.id}", json=[change])
+    assert await levels(client, item) == [("For the group", 1), ("For everyone", None)]
+    # As the form sends them, all at once
+    new = [Metadata(value="Only the group"), Metadata(value="For everyone")]
+    patch = MetadataPatch(op=PatchOperation.ADD, path=f"/sections/{step}/{FIELD}", value=new)
+    await client.patch_submission(submission, [patch])
+    assert await levels(client, item) == [("Only the group", 1), ("For everyone", None)]

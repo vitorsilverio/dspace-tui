@@ -1,6 +1,7 @@
 """Talking to a DSpace server without blocking the interface."""
 
 import asyncio
+import copy
 import io
 import re
 import threading
@@ -164,7 +165,8 @@ class Client(AsyncDSpaceClient):
 
     Since DSpace 10, the server hides values: the ones in other languages, when a field has some in the language of the
     reader, and the ones with a level of security that is not for the reader. A change says the place of a value among
-    all of them, so with some hidden it would go to the wrong one.
+    all of them, so with some hidden it would go to the wrong one. A change that doesn't say the level of a value takes
+    it out, and everyone would see the value, so this says the one that it had.
     """
 
     ALL = {"projection": "allLanguages"}
@@ -200,8 +202,10 @@ class Client(AsyncDSpaceClient):
         if self.PLACES.match(path):
             if not self.was_asked:
                 await self.learn()
-            if method == "PATCH":
-                await self.check_places(path, options.get("json") or [])
+            if method == "PATCH" and options.get("json"):
+                now = await self.check_places(path, options["json"])
+                if self.knows_all:
+                    options["json"] = await self.keep_levels(path, options["json"], now)
             if self.knows_all and "projection=" not in path:
                 if "?" in path:
                     # A link to another page. The parameters of a request would take the place of its own
@@ -210,13 +214,57 @@ class Client(AsyncDSpaceClient):
                     options["params"] = {**(options.get("params") or {}), **self.ALL}
         return await super()._request(method, path, **options)
 
-    async def check_places(self, path: str, patches: list[dict[str, Any]]) -> None:
-        """Refuse to change values by their places when some can be hidden."""
+    async def levels_of(self, uuid: str) -> dict[tuple[str, int], int]:
+        """The levels of security of the metadata of an item, by the field and the place. Most values have none."""
+        found = (await self._request("GET", f"api/core/items/{uuid}")).json().get("metadata") or {}
+        return {
+            (field, place): value["securityLevel"]
+            for field, values in found.items()
+            for place, value in enumerate(values)
+            if value.get("securityLevel") is not None
+        }
+
+    async def keep_levels(
+        self, path: str, patches: list[dict[str, Any]], now: dict[str, Any] | None
+    ) -> list[dict[str, Any]]:
+        """The same changes, with the level of security that each value has now."""
+        if not any(without_level(patch) for patch in patches):
+            return patches
+        if any(str(patch["path"]).startswith("/sections/") for patch in patches):
+            now = await self.item_of(path, patches)
+        # As it is after each change, because one can change the place of the next one
+        after = copy.deepcopy((now or (await self._request("GET", path)).json()).get("metadata")) or {}
+        kept = []
+        for patch in patches:
+            _, *names = str(patch["path"]).split("/")
+            # In a submission the name of the step comes before the one of the field
+            field, *place = names[2 if names[0] == "sections" else 1 :] or [""]
+            is_value = names[0] in ("metadata", "sections") and "." in field and len(place) < 2
+            kept.append(follow(after.setdefault(field, []), "".join(place), patch) if is_value else patch)
+        return kept
+
+    async def item_of(self, path: str, patches: list[dict[str, Any]]) -> dict[str, Any]:
+        """The item of a submission. The submission has all its values, but doesn't say which ones are restricted."""
+        requests = (super(Client, self)._request("GET", one, params=self.ALL) for one in (path, f"{path}/item"))
+        submission, item = [answer.json() for answer in await asyncio.gather(*requests)]
+        for patch in patches:
+            _, _, step, *names = str(patch["path"]).split("/")
+            values = ((submission.get("sections") or {}).get(step) or {}).get(names[0] if names else "")
+            seen = (item.get("metadata") or {}).get(names[0] if names else "", [])
+            if isinstance(values, list) and "." in names[0] and len(seen) < len(values):
+                raise ServerProblem(
+                    f"Some values of {names[0]} are restricted, and the server doesn't tell you which ones, so nothing "
+                    "was changed. Everyone would see them. An administrator of the site can change them."
+                )
+        return item
+
+    async def check_places(self, path: str, patches: list[dict[str, Any]]) -> dict[str, Any] | None:
+        """Refuse to change values by their places when some can be hidden. The answer is the object, if it was read."""
         parts = [str(patch.get(name) or "").split("/") for patch in patches for name in ("path", "from")]
         # Adding at the end changes no other
         fields = {part[2] for part in parts if len(part) > 2 and part[1] == "metadata" and part[3:] != ["-"]}
         if not fields:
-            return
+            return None
         if self.knows_all is None:
             await self.learn()
         if self.knows_all is None:
@@ -225,14 +273,62 @@ class Client(AsyncDSpaceClient):
                 "The change could go to the wrong value."
             )
         if self.knows_all and not self.sees_all_levels:
-            found = (await self._request("GET", path)).json().get("metadata") or {}
+            now = (await self._request("GET", path)).json()
             for field in fields:
-                places = [value.get("place") for value in found.get(field, [])]
+                places = [value.get("place") for value in (now.get("metadata") or {}).get(field, [])]
                 if places != list(range(len(places))):
                     raise ServerProblem(
                         f"The server hides some values of {field} from you, so nothing was changed. The change could "
                         "go to the wrong value. An administrator of the site sees all of them."
                     )
+            return now
+        return None
+
+
+def without_level(patch: dict[str, Any]) -> bool:
+    """Whether a change writes over a value, or a whole field, without saying its level of security."""
+    if patch["op"] == "add" and str(patch["path"]).endswith("/-"):
+        return False
+    new = patch.get("value")
+    values = new if isinstance(new, list) else [new]
+    return any(isinstance(one, dict) and "value" in one and one.get("securityLevel") is None for one in values)
+
+
+def follow(values: list[Any], place: str, patch: dict[str, Any]) -> dict[str, Any]:
+    """Do a change in the values of a field, as the server does. The answer is the change with the levels in it."""
+    new = patch.get("value")
+    match patch["op"]:
+        case "remove":
+            if place.isdecimal():
+                del values[int(place) : int(place) + 1]
+            else:
+                values.clear()
+        case "move":
+            start = str(patch.get("from") or "").rsplit("/", 1)[-1]
+            if start.isdecimal() and place.isdecimal() and int(start) < len(values):
+                values.insert(int(place), values.pop(int(start)))
+        case "add" if place:
+            values.insert(int(place) if place.isdecimal() else len(values), new)
+        case "replace" if place.isdecimal() and int(place) < len(values):
+            new = with_level(new, values[int(place)])
+            values[int(place)] = new
+        case "add" | "replace" if not place and isinstance(new, list):
+            # The whole field. A value is the one with the same text, or else the one that was in its place
+            known = {one.get("value"): one for one in reversed(values) if isinstance(one, dict)}
+            old = [*values, *[None] * len(new)]
+            new = [
+                with_level(one, known.get(one.get("value")) or old[index]) if isinstance(one, dict) else one
+                for index, one in enumerate(new)
+            ]
+            values[:] = new
+    return {**patch, "value": new} if "value" in patch else patch
+
+
+def with_level(new: Any, old: Any) -> Any:
+    level = old.get("securityLevel") if isinstance(old, dict) else None
+    if level is None or not isinstance(new, dict) or new.get("securityLevel") is not None:
+        return new
+    return {**new, "securityLevel": level}
 
 
 async def open_client(address: str) -> AsyncDSpaceClient:
