@@ -27,6 +27,8 @@ from dspace_tui.dialogs import Form
 from dspace_tui.dialogs import Question
 from dspace_tui.entities import NEWEST
 from dspace_tui.entities import Group
+from dspace_tui.settings import Bookmark
+from dspace_tui.settings import place_of
 from dspace_tui.widgets import QUIET
 from dspace_tui.widgets import FacetList
 from dspace_tui.widgets import MarkList
@@ -95,6 +97,8 @@ class SearchScreen(ServerScreen):
     """The search, with its filters at the left side and the item under the cursor at the right."""
 
     AUTO_FOCUS = "#query"
+    # The kind of its bookmarks
+    KEPT_AS = "search"
     BINDINGS = [
         Binding("f", "field", "Field"),
         Binding("w", "what", "What"),
@@ -114,6 +118,8 @@ class SearchScreen(ServerScreen):
         self.tab = "search"
         self.heading = "Items"
         self.what = "items"
+        # The words to start with
+        self.words = ""
         # What every search here has, besides the words
         self.within = ""
         # The kind of item, such as Person, and the filters and orders that the repository has for it
@@ -130,7 +136,7 @@ class SearchScreen(ServerScreen):
 
     def compose(self) -> ComposeResult:
         yield TopBar(self.tab)
-        yield Input(placeholder="Search by title, author, subject or any word", id="query", classes="box")
+        yield Input(self.words, placeholder="Search by title, author, subject or any word", id="query", classes="box")
         with Horizontal():
             yield FacetList(id="filters", classes="box side")
             yield FoundList(date=lambda item: objects.first(item, "dc.date.issued")[:10], id="results", classes="box")
@@ -237,6 +243,49 @@ class SearchScreen(ServerScreen):
         self.start(self.search(focus=scope is None))
         if scope:
             self.query_one("#query").focus()
+
+    def bookmark(self) -> Bookmark:
+        words = self.query_one("#query", Input).value.strip()
+        where = {
+            "words": words,
+            "what": self.what if self.what != "items" else "",
+            "type": self.kind,
+            "within": self.within,
+            "heading": self.heading if self.KEPT_AS != "search" else "",
+            "filters": [
+                {"field": one.name, "how": one.operator, "value": one.value, "label": label}
+                for one, label in self.filters
+            ],
+            "sort": self.sort,
+            "in": place_of(self.scope) if self.scope else None,
+        }
+        parts = [
+            self.heading if self.KEPT_AS != "search" else "",
+            objects.one_line(words),
+            objects.kind_name(self.kind) if self.kind else "",
+            *(label for _, label in self.filters),
+            objects.title(self.scope) if self.scope else "",
+        ]
+        name = " · ".join(part for part in parts if part) or self.heading
+        return Bookmark(name, self.KEPT_AS, {key: value for key, value in where.items() if value})
+
+    def prepare(self, where: dict[str, Any], scope: DSpaceObject | None) -> None:
+        """Take what a bookmark says, before the search starts."""
+        filters = [
+            (SearchFilter(name=one["field"], value=one["value"], operator=one["how"]), objects.one_line(one["label"]))
+            for one in where.get("filters", [])
+        ]
+        what = where.get("what", "items")
+        self.words, self.scope, self.filters = str(where.get("words", "")), scope, filters
+        self.what = what if what in WHAT else "items"
+        self.kind, self.sort = str(where.get("type", "")), where.get("sort")
+
+    def come_back_to(self, where: dict[str, Any], scope: DSpaceObject | None) -> None:
+        """The same, in the search that is already open."""
+        self.prepare(where, scope)
+        self.query_one("#query", Input).value = self.words
+        self.look_for(self.what)
+        self.start(self.search(focus=True))
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         self.start(self.search(focus=True))
@@ -452,6 +501,7 @@ class RelatedScreen(SearchScreen):
     """The search, only in what is related to an item."""
 
     AUTO_FOCUS = "#results"
+    KEPT_AS = "related"
     BINDINGS = [Binding("escape", "dismiss", "Back")]
 
     def __init__(self, group: Group, title: str, tab: str):

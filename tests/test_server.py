@@ -1914,3 +1914,45 @@ async def test_asks_for_a_copy_and_writes_to_the_repository(terminal, admin, stu
         here.app.screen.query_one("TextArea").text = "Hello"
         await fill_boxes(here, email="ann@example.org")
         assert "Your message is on its way." in here.notices
+
+
+async def test_comes_back_to_what_was_kept(terminal, admin, studies):
+    item = admin.create_item({"dc.title": "Night reefs", "dc.subject": "Reefs"}, studies[None])
+
+    async def keep(here) -> None:
+        await here.press("asterisk", "enter")
+        assert here.notices[-1] == "It is in your bookmarks."
+
+    async def come_back(here, name: str) -> None:
+        await here.press("B")
+        await here.point("BookmarkList", name)
+        await here.press("enter")
+
+    async with terminal(SERVER) as here:
+        here.app.open_item(item)
+        await here.settle()
+        await keep(here)
+        here.app.open_object(studies[None])
+        await here.settle()
+        await keep(here)
+        await here.press("f")
+        await here.type("night")
+        await here.press("enter")
+        await here.point("#filters", "Reefs")
+        await here.press("enter", "escape")
+        await keep(here)
+    # Another day
+    async with terminal(SERVER) as here:
+        await come_back(here, "Everything else")
+        assert here.app.screen.current.uuid == studies[None].uuid
+        await come_back(here, "night · ")
+        assert "Night reefs" in here.text and "1-1 of 1" in here.text
+        await here.press("1")
+        await come_back(here, "Night reefs")
+        assert here.app.screen.item.uuid == item.uuid
+        admin.delete_item(item)
+        await here.press("escape")
+        await come_back(here, "Night reefs")
+        assert "The repository doesn't have it any more." in here.text
+        await here.press("enter", "B")
+        assert "Everything else" in here.text

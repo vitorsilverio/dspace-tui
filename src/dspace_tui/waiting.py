@@ -345,6 +345,7 @@ class WaitingScreen(SearchScreen):
     """What waits, with how long, in which state and from whom at the left side."""
 
     AUTO_FOCUS = "#results"
+    KEPT_AS = "waiting"
     BINDINGS = [
         Binding("escape", "dismiss", "Back"),
         Binding("e", "manage", "Manage"),
@@ -366,7 +367,7 @@ class WaitingScreen(SearchScreen):
 
     def compose(self) -> ComposeResult:
         yield TopBar(self.tab)
-        yield Input(placeholder="Search by title, author or any word", id="query", classes="box")
+        yield Input(self.words, placeholder="Search by title, author or any word", id="query", classes="box")
         with Horizontal():
             yield FacetList(id="filters", classes="box side")
             yield CaseList(id="results", classes="box")

@@ -24,10 +24,12 @@ from textual.signal import Signal
 from textual.theme import Theme
 from textual.widget import Widget
 
+from dspace_tui import bookmarks
 from dspace_tui import objects
 from dspace_tui.account import AccountScreen
 from dspace_tui.account import LoginScreen
 from dspace_tui.admin import AdminScreen
+from dspace_tui.bookmarks import BookmarksScreen
 from dspace_tui.checkup import Checkup
 from dspace_tui.communities import CommunitiesScreen
 from dspace_tui.connection import LoginEnded
@@ -56,6 +58,7 @@ from dspace_tui.servers import ServersScreen
 from dspace_tui.session import Session
 from dspace_tui.session import read_session
 from dspace_tui.settings import DEFAULT_THEME
+from dspace_tui.settings import Bookmark
 from dspace_tui.settings import Settings
 from dspace_tui.submission import Submission
 from dspace_tui.submission import SubmissionScreen
@@ -145,6 +148,9 @@ class DSpaceTui(App[None]):
         self.theme = self.settings.theme if self.settings.theme in self.available_themes else DEFAULT_THEME
         self.theme_changed_signal.subscribe(self, self.remember_theme)
         self.push_screen(ServersScreen(self.server))
+        if self.settings.had_mistake:
+            text = f"What could be read is here. The file as it was is now {self.settings.copy_path()}"
+            self.notify(text, title="The settings file has a mistake", severity="warning", timeout=15, markup=False)
 
     async def on_unmount(self) -> None:
         for download in self.downloads.values():
@@ -431,6 +437,20 @@ class DSpaceTui(App[None]):
         form = Form("Go to", {"name": box}, look)
         form.DOING = "Looking for it…"
         self.push_screen(form, lambda done: self.open_object(form.saved) if done else None)
+
+    def action_bookmark(self) -> None:
+        """Keep what is on the screen, to come back to it another day."""
+        if isinstance(self.screen, ServerScreen) and (bookmark := self.screen.bookmark()):
+            bookmarks.keep(self, bookmark)
+        else:
+            self.notify("Open an item, a community, a collection, a search or a list from A to Z to bookmark it.")
+
+    def action_bookmarks(self) -> None:
+        def go(bookmark: Bookmark | None) -> None:
+            if bookmark:
+                self.run_worker(bookmarks.come_back(self, bookmark), group="follow", exclusive=True)
+
+        self.push_screen(BookmarksScreen(), go)
 
     def download(self, file: DSpaceBitstream) -> None:
         """Save a file. It goes on when the person leaves the item."""

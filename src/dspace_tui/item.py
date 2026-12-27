@@ -58,6 +58,7 @@ from dspace_tui.relating import RelationsScreen
 from dspace_tui.relating import ways_in_use
 from dspace_tui.search import RelatedScreen
 from dspace_tui.session import Session
+from dspace_tui.settings import Bookmark
 from dspace_tui.statistics import StatisticsScreen
 from dspace_tui.submission import SubmissionScreen
 from dspace_tui.versions import Versions
@@ -190,6 +191,9 @@ class ItemScreen(ServerScreen):
             return bool(self.versions.all)
         # An item gets its page when it enters the repository
         return bool(self.item.handle) if action in ("browser", "copy") else True
+
+    def bookmark(self) -> Bookmark | None:
+        return Bookmark(objects.title(self.item), "item", {"id": self.item.uuid})
 
     def show_item(self) -> None:
         details = self.query_one("#item", Details)

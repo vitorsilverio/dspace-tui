@@ -36,6 +36,7 @@ from dspace_tui.motion import moves
 from dspace_tui.motion import refreshing
 from dspace_tui.motion import spinner
 from dspace_tui.session import Session
+from dspace_tui.settings import Bookmark
 
 T = TypeVar("T")
 
@@ -58,6 +59,8 @@ class ServerScreen(Screen[None]):
         Binding("4", "app.go('mine')", "My DSpace", show=False),
         Binding("5", "app.go('admin')", "Administration", show=False),
         Binding("g", "app.open_by", "Go to", show=False),
+        Binding("asterisk", "app.bookmark", "Bookmark", show=False),
+        Binding("B", "app.bookmarks", "Bookmarks", show=False),
         Binding("slash", "app.find", "Search"),
         Binding("r", "reload", "Reload"),
         Binding("l", "app.account", "Account"),
@@ -84,6 +87,10 @@ class ServerScreen(Screen[None]):
 
     def action_reload(self) -> None:
         """Ask the server again."""
+
+    def bookmark(self) -> Bookmark | None:
+        """What leads back to what is on the screen, in the screens where that makes sense."""
+        return None
 
     async def fill(self, widget: Widget, function: Callable[..., T], *args: Any, **kwargs: Any) -> T | None:
         """Ask the server for what goes in a widget, which shows that it is loading.
@@ -203,7 +210,7 @@ class TopBar(Horizontal):
             tab.display = shown.get(tab.tab, True) or tab.tab == self.tab
         self.query_one("#server-name", Static).update(
             Content.assemble(
-                (objects.one_line(info.dspaceName), "bold"),
+                (objects.one_line(self.app.settings.names.get(self.app.address) or info.dspaceName), "bold"),
                 (f"  {objects.one_line(info.dspaceVersion)}", "$foreground 60%"),
             )
         )

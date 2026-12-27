@@ -42,6 +42,7 @@ from dspace_tui.metadata import MetadataScreen
 from dspace_tui.motion import moves
 from dspace_tui.motion import spinner
 from dspace_tui.policies import PermissionsScreen
+from dspace_tui.settings import Bookmark
 from dspace_tui.statistics import StatisticsScreen
 from dspace_tui.template import TemplateScreen
 from dspace_tui.waiting import WaitingScreen
@@ -127,6 +128,9 @@ class CommunitiesScreen(ServerScreen):
     def current(self) -> DSpaceObject | None:
         node = self.query_one("#tree", Tree).cursor_node
         return node.data if node else None
+
+    def bookmark(self) -> Bookmark | None:
+        return Bookmark(objects.title(one), one.type, {"id": one.uuid}) if (one := self.current) else None
 
     def action_reload(self) -> None:
         self.remember()

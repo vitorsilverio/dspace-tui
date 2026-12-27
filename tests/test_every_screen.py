@@ -105,7 +105,7 @@ class Visit:
             action = active.binding.action
             # The keys of a list only move its cursor, and the ones of the app are the same everywhere
             if action.startswith("app."):
-                opens = action == "app.open_by" and path == "home"
+                opens = action in ("app.open_by", "app.bookmarks") and path == "home"
             else:
                 opens = action == "select" or (active.node is screen and action not in LEFT_ALONE)
             if active.enabled and opens:
