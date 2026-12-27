@@ -117,11 +117,14 @@ The footer shows the other keys of each screen, and the mouse works too.
 | 0.14.0 | Acting as someone else, browsing from A to Z, connecting a profile with ORCID, and the submission fields that were missing |
 | 0.15.0 | The rest of the administration: texts of the site, who sees each value, supervision of submissions, access to many items and exports of searches |
 | 0.16.0 | What readers have: their own account, emails about what is new, and copies of closed files. Items open in the form of a submission |
-| 1.0.0 | Everything that the web interface does that makes sense in a terminal |
+| 1.0.0 | Everything that the web interface does that makes sense in a terminal, checked screen by screen without it |
 
 [This page](https://vitorsilverio.github.io/dspace-tui/compared/) compares the app with the web interface, part by part.
 
 The [milestones](https://github.com/vitorsilverio/dspace-tui/milestones) show what is done.
+
+From 1.0.0 to 2.0.0, the keys above keep doing the same, and the servers, the theme and the undo files that a version keeps
+still work in the next ones. A new version of DSpace can bring new screens and new keys.
 
 ## What it keeps
 The addresses of the servers that you used and the theme, in a small file in your settings folder. The app never writes a

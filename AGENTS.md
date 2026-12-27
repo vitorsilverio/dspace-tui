@@ -63,6 +63,10 @@ and opens an issue. When you add or finish something, change the list and write 
   for scripts, statistics and the state of the server, `tests/integrating.py` the one for the other systems, and
   `tests/linking.py` the one for versions, relationships, item templates and logos. The disposable DSpace has its own simulated
   systems, in `tests/docker/services.py`.
+- `tests/test_every_screen.py` opens every screen of the disposable DSpace by pressing its keys, as an administrator, as someone
+  else and as an administrator who acts as them. It fails when one shows an error or doesn't go back. A new key that changes
+  something without asking first goes in its `LEFT_ALONE`. The web interface isn't there, so what needs it fails too.
+- The keys in the table of the README and what the app keeps on the disk stay as they are until 2.0.0.
 - Test through the interface, with the keys that a person presses. See `run_test` in Textual. The tests turn off what moves,
   and `terminal(..., moving=True)` turns it on.
 - The simulated server only knows what we told it. Copy its answers from a real one, and don't call something done until it
