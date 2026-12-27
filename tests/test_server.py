@@ -1616,7 +1616,7 @@ async def test_exports_what_a_search_found(terminal, admin, studies):
             if search.total == 1:
                 break
             await here.pilot.pause(0.5)
-        await here.press("e", "enter")
+        await here.press("e", "enter", "enter")
         for _ in range(60):
             if "metadataExportSearch.csv" in here.text:
                 break
@@ -1658,3 +1658,44 @@ async def test_moves_and_follows_a_submission(terminal, admin, studies):
     finally:
         admin.delete_eperson_group(group)
     assert admin.get_submission_collection(submission).uuid == other.uuid
+
+
+@pytest.mark.parametrize(("option", "kept"), [("Keep it in them", ["Moon, Ana"]), ("Take it out of them", [])])
+async def test_what_others_keep_of_a_deleted_item(terminal, admin, studies, option, kept):
+    book = admin.create_item({"dc.title": "Tides", "dspace.entity.type": "Publication"}, studies["Publication"])
+    names = {"dc.title": "Moon, Ana", "person.familyName": "Moon", "person.givenName": "Ana"}
+    person = admin.create_item({**names, "dspace.entity.type": "Person"}, studies["Person"])
+    [authors] = [
+        one for one in admin.get_relationship_types("Person").objects if one.leftwardType == "isAuthorOfPublication"
+    ]
+    admin.create_relationship(authors, book, person)
+    async with terminal(SERVER) as here:
+        await log_in(here, "admin@example.org", "admin")
+        await open_the_item(here, person)
+        await choose(here, "Delete it")
+        await here.point("OptionList", option)
+        await here.press("enter")
+        await here.press("up", "enter")
+        assert "The item was deleted" in here.notices
+    found = (admin.get_item(book).metadata or {}).get("dc.contributor.author", [])
+    assert [value.value for value in found] == kept
+
+
+async def test_who_opens_the_files_of_the_marked_items(terminal, admin, studies):
+    items = [admin.create_item({"dc.title": f"Closed box {number}"}, studies[None]) for number in range(2)]
+    files = [admin.upload_bitstream(admin.create_bundle(item), b"text", name="text.txt") for item in items]
+    async with terminal(SERVER) as here:
+        await log_in(here, "admin@example.org", "admin")
+        await here.press("2", "escape")
+        here.app.screen.scope = studies[None]
+        await again_until(here, "1-2 of 2")
+        await here.press("a", "e")
+        await here.point("OptionList", "Who can open the files of the 2 marked")
+        await here.press("enter")
+        here.app.screen.query_one("Select").value = "administrator"
+        await here.press("ctrl+s")
+        process = here.app.screen.process
+    admin.wait_for_process(process, timeout=60, interval=0.5)
+    for file in files:
+        [policy] = [one for one in admin.get_resource_policies(file).objects if one.action == PolicyAction.READ]
+        assert admin.get_policy_group(policy).name == "Administrator"

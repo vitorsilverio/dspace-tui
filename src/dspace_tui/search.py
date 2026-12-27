@@ -15,6 +15,7 @@ from textual.content import Content
 from textual.widgets import Footer
 from textual.widgets import Input
 
+from dspace_tui import batch
 from dspace_tui import objects
 from dspace_tui import processes
 from dspace_tui.browse import choose_list
@@ -28,12 +29,15 @@ from dspace_tui.entities import NEWEST
 from dspace_tui.entities import Group
 from dspace_tui.widgets import QUIET
 from dspace_tui.widgets import FacetList
+from dspace_tui.widgets import MarkList
 from dspace_tui.widgets import ResultList
 from dspace_tui.widgets import ServerScreen
 from dspace_tui.widgets import TopBar
 
 # The script that writes what was found to a file
 EXPORT = "metadata-export-search"
+# The one that changes who opens the files of several items
+ACCESS = "bulk-access-control"
 EMPTY = "Nothing found. Try other words or fewer filters."
 # The facet with the kinds
 KIND = "entityType"
@@ -68,6 +72,25 @@ SORTS = {
 }
 
 
+class FoundList(MarkList):
+    """What a search found. Only who can do something about several items at once marks them."""
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action in ("mark", "mark_all"):
+            return self.can_mark and super().check_action(action, parameters)
+        return super().check_action(action, parameters)
+
+    @property
+    def can_mark(self) -> bool:
+        session = self.app.session
+        return session is not None and ACCESS in session.scripts and all(one.type == "item" for one in self.items)
+
+    def two_lines(self, item: Any, width: int) -> Content:
+        mark = self.mark_of(item)
+        lines = super().two_lines(item, width - len(mark and mark[0]))
+        return Content.assemble(mark, lines) if mark else lines
+
+
 class SearchScreen(ServerScreen):
     """The search, with its filters at the left side and the item under the cursor at the right."""
 
@@ -78,7 +101,7 @@ class SearchScreen(ServerScreen):
         Binding("s", "sort", "Sort"),
         Binding("b", "browse", "Browse"),
         Binding("x", "clear", "Clear"),
-        Binding("e", "export", "Export"),
+        Binding("e", "manage", "Manage"),
         Binding("escape", "results", "Results", show=False),
         *QUIET,
     ]
@@ -110,7 +133,7 @@ class SearchScreen(ServerScreen):
         yield Input(placeholder="Search by title, author, subject or any word", id="query", classes="box")
         with Horizontal():
             yield FacetList(id="filters", classes="box side")
-            yield ResultList(date=lambda item: objects.first(item, "dc.date.issued")[:10], id="results", classes="box")
+            yield FoundList(date=lambda item: objects.first(item, "dc.date.issued")[:10], id="results", classes="box")
             yield Details(id="preview", classes="box")
         yield Footer()
 
@@ -275,9 +298,8 @@ class SearchScreen(ServerScreen):
             case "what":
                 # The other searches are only about items
                 return type(self) is SearchScreen
-            case "export":
-                session = self.app.session
-                return bool(self.what == "items" and self.total and session and EXPORT in session.scripts)
+            case "manage":
+                return bool(self.what == "items" and self.total and self.actions())
         return super().check_action(action, parameters)
 
     def action_what(self) -> None:
@@ -298,7 +320,9 @@ class SearchScreen(ServerScreen):
 
     def show_heading(self) -> None:
         order = SORTS.get(self.sort.split(",")[0]) or objects.one_line(self.sort.split(",")[0]) if self.sort else ""
-        self.query_one("#results").border_title = Content(f"{self.heading} · {order}" if order else self.heading)
+        many = len(self.query_one("#results", MarkList).marked)
+        parts = [self.heading, order, f"{many:,} marked" if many else ""]
+        self.query_one("#results").border_title = Content(" · ".join(part for part in parts if part))
 
     def action_field(self) -> None:
         self.start(self.choose_field(), "field")
@@ -333,8 +357,30 @@ class SearchScreen(ServerScreen):
         form.DOING = "Searching…"
         self.app.push_screen(form, lambda done: self.narrow(*form.saved) if done else None)
 
-    def action_export(self) -> None:
-        self.start(self.export(), "export")
+    def on_mark_list_marks_changed(self) -> None:
+        self.show_heading()
+
+    def actions(self) -> dict[str, str]:
+        """What the person can do about what was found."""
+        scripts = self.app.session.scripts if self.app.session else ()
+        many = len(self.query_one("#results", MarkList).chosen)
+        found = {
+            EXPORT: f"Export all that was found to a spreadsheet ({self.total:,})…",
+            ACCESS: "Who can open its files…" if many == 1 else f"Who can open the files of the {many:,} marked…",
+        }
+        return {name: label for name, label in found.items() if name in scripts and (name == EXPORT or many)}
+
+    def action_manage(self) -> None:
+        chosen = self.query_one("#results", MarkList).chosen
+
+        def do(action: str | None) -> None:
+            if action == EXPORT:
+                self.start(self.export(), "manage")
+            elif action == ACCESS:
+                self.start(batch.change_access(self, *chosen), "manage")
+
+        title = objects.title(chosen[0]) if len(chosen) == 1 else f"{len(chosen):,} marked"
+        self.app.push_screen(Choice(title, self.actions()), do)
 
     async def export(self) -> None:
         """Write the metadata of all that was found to a spreadsheet, which the import of metadata reads."""
@@ -372,6 +418,8 @@ class SearchScreen(ServerScreen):
         self.scope = None
         self.kind = ""
         self.filters = []
+        self.query_one("#results", MarkList).marked = {}
+        self.show_heading()
         self.start(self.search())
 
     def action_sort(self) -> None:

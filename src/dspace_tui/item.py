@@ -29,8 +29,10 @@ from dspace_tui.connection import ServerProblem
 from dspace_tui.connection import every
 from dspace_tui.connection import together
 from dspace_tui.details import Details
+from dspace_tui.dialogs import Box
 from dspace_tui.dialogs import Choice
 from dspace_tui.dialogs import Finder
+from dspace_tui.dialogs import Form
 from dspace_tui.dialogs import Question
 from dspace_tui.entities import Group
 from dspace_tui.entities import RelatedList
@@ -47,6 +49,7 @@ from dspace_tui.quality import ASKS
 from dspace_tui.quality import EventsScreen
 from dspace_tui.quality import ask_for
 from dspace_tui.relating import RelationsScreen
+from dspace_tui.relating import ways_in_use
 from dspace_tui.search import RelatedScreen
 from dspace_tui.session import Session
 from dspace_tui.statistics import StatisticsScreen
@@ -385,9 +388,42 @@ class ItemScreen(ServerScreen):
             case "reinstateItem":
                 self.do("It is in the repository again", client.reinstate_item, self.item)
             case "canDelete":
-                self.sure(self.last_question(), "The item was deleted", client.delete_item, self.item, leave=True)
+                self.start(self.ask_delete(), "delete")
             case action if action in batch.ACTIONS:
                 batch.start(self, action, self.item)
+
+    async def ask_delete(self) -> None:
+        """The items that are related to it can keep what they show of it, such as the name of an author."""
+        try:
+            ways = await self.app.ask(ways_in_use, self.client, self.item) if objects.kind(self.item) else {}
+        except ServerProblem as problem:
+            self.notify(str(problem), severity="error", markup=False)
+            return
+
+        def delete(keep: list[str] | None = None) -> None:
+            done, function = "The item was deleted", self.client.delete_item
+            self.sure(self.last_question(), done, function, self.item, keep or None, leave=True)
+
+        def chosen(what: str | None) -> None:
+            match what:
+                case "all":
+                    delete(list(ways))
+                case "none":
+                    delete()
+                case "some":
+                    self.app.push_screen(form, lambda done: delete(form.saved) if done else None)
+
+        async def send(new: dict[str, Any]) -> list[str]:
+            return [name[1:] for name, keep in new.items() if keep]
+
+        if not ways:
+            delete()
+            return
+        form = Form("What the others keep", {f"k{name}": Box(label, True) for name, label in ways.items()}, send)
+        choices = {"all": "Keep it in them, as text", "none": "Take it out of them too"}
+        if len(ways) > 1:
+            choices["some"] = "Choose for each kind…"
+        self.app.push_screen(Choice("What the related items show of this one", choices), chosen)
 
     def last_question(self) -> Question:
         text = "It is deleted with its files, and nobody can bring it back. Withdrawing it only hides it."

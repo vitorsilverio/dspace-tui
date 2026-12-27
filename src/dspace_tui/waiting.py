@@ -474,10 +474,6 @@ class WaitingScreen(SearchScreen):
             return bool(self.results.items)
         return True
 
-    def on_mark_list_marks_changed(self) -> None:
-        many = len(self.results.marked)
-        self.results.border_title = Content(f"{self.heading} · {many:,} marked" if many else self.heading)
-
     # Doing something about them
 
     def action_manage(self) -> None:

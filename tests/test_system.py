@@ -18,6 +18,11 @@ async def pick(here, option: str) -> None:
     await here.press("enter")
 
 
+async def manage(here, option: str) -> None:
+    await here.press("e")
+    await pick(here, option)
+
+
 async def manage_collection(here, action: str) -> None:
     await log_in(here)
     await here.press("3", "enter", "down")
@@ -193,13 +198,14 @@ async def test_exports_what_a_search_found(server, terminal, running):
     server.items[0]["name"] = "Water, a, b"
     async with terminal(server.url) as here:
         await here.press("2", "escape")
-        assert "Export" not in here.text
+        assert "Manage" not in here.text
         await log_in(here)
         await here.press("2")
         here.app.screen.query_one("#query").value = "water"
         await here.press("r", "f")
         here.app.screen.query_one("Input").value = "a, b"
-        await here.press("ctrl+s", "e")
+        await here.press("ctrl+s")
+        await manage(here, "Export all that was found")
         assert "Export what was found" in here.text
         await here.press("enter")
         assert "metadata-export-search" in here.text
@@ -254,6 +260,23 @@ async def test_changes_the_access(server, terminal, running):
     )
     conditions = [{"name": "embargo", "startDate": "2030-01-31"}]
     assert rules == {"bitstream": {"mode": "replace", "accessConditions": conditions}}
+
+
+async def test_changes_the_access_of_the_marked_items(server, terminal, running):
+    async with terminal(server.url) as here:
+        await log_in(here)
+        await here.press("2", "escape", "space", "space")
+        assert "2 marked" in here.text
+        await manage(here, "Who can open the files of the 2 marked")
+        assert "Access to 2 items" in here.text
+        await here.press("ctrl+s")
+        assert "bulk-access-control" in here.text
+        await here.press("escape")
+        assert "2 marked" in here.text
+        await here.press("x")
+        assert "marked" not in here.text
+    [sent] = running.sent
+    assert sent.count('"name": "-u"') == 2
 
 
 async def test_the_menu_only_has_what_the_person_can_run(server, terminal, running, managed):
