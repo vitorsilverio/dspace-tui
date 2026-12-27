@@ -11,11 +11,13 @@ from dspace import DSpaceClient
 from dspace.dspace_objects import EndpointGroup
 from textual.widgets import OptionList
 
+from dspace_tui.bookmarks import BookmarksScreen
 from dspace_tui.dialogs import Choice
 from dspace_tui.dialogs import Editor
 from dspace_tui.dialogs import FileChooser
 from dspace_tui.dialogs import Finder
 from dspace_tui.dialogs import Question
+from dspace_tui.settings import Bookmark
 
 # In one process, because the tests share what is on the server
 pytestmark = [pytest.mark.server, pytest.mark.xdist_group("server")]
@@ -107,7 +109,9 @@ class Visit:
             if action.startswith("app."):
                 opens = action in ("app.open_by", "app.bookmarks") and path == "home"
             else:
-                opens = action == "select" or (active.node is screen and action not in LEFT_ALONE)
+                # A bookmark takes the place of the list, and test_bookmarks.py opens each kind
+                chooses = action == "select" and not isinstance(screen, BookmarksScreen)
+                opens = chooses or (active.node is screen and action.partition("(")[0] not in LEFT_ALONE)
             if active.enabled and opens:
                 await self.open(screen, key, f"{path} > {key}")
 
@@ -139,6 +143,7 @@ class Visit:
             await self.go(path)
 
     async def everything(self, item) -> None:
+        self.app.settings.keep(self.app.address, Bookmark("Kept", "item", {"id": item.uuid}))
         for tab in ("home", "search", "communities", "mine"):
             await self.start(tab)
             await self.go(tab)
