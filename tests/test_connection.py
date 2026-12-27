@@ -134,9 +134,8 @@ def replacing(place: int | str = 0) -> MetadataPatch:
 async def test_asks_for_every_language(monkeypatch):
     answers = Answers(monkeypatch)
     client = Client("http://localhost/server")
-    await client.learn()
-    assert client.knows_all
     await client.get_item("1")
+    assert client.knows_all and len(answers.asked) == 2
     assert answers.asked[-1] == ("GET", "api/core/items/1", {"projection": "allLanguages"})
     await client._request("GET", "http://localhost/server/api/core/items?page=1&size=2")
     assert answers.asked[-1][1:] == ("http://localhost/server/api/core/items?page=1&size=2&projection=allLanguages", {})
@@ -148,17 +147,14 @@ async def test_asks_for_every_language(monkeypatch):
 async def test_a_server_that_hides_no_language(monkeypatch):
     answers = Answers(monkeypatch, projection=400, places=(1, 3))
     client = Client("http://localhost/server")
-    await client.learn()
-    assert client.knows_all is False
     await client.update_item_metadata("1", [replacing()])
+    assert client.knows_all is False
     assert answers.asked[-1] == ("PATCH", "api/core/items/1", {})
 
 
 async def test_changes_nothing_when_it_does_not_know_whether_something_is_hidden(monkeypatch):
     answers = Answers(monkeypatch, projection=401)
     client = Client("http://localhost/server")
-    await client.learn()
-    assert client.knows_all is None
     with pytest.raises(ServerProblem, match="nothing was changed"):
         await client.update_item_metadata("1", [replacing()])
     assert not answers.changes()
@@ -172,7 +168,6 @@ async def test_changes_nothing_when_it_does_not_know_whether_something_is_hidden
 async def test_changes_nothing_with_hidden_values(monkeypatch, places):
     answers = Answers(monkeypatch, places=places)
     client = Client("http://localhost/server")
-    await client.learn()
     remove = MetadataPatch(op=PatchOperation.REMOVE, path="/metadata/dc.title/0")
     move = MetadataPatch(op=PatchOperation.MOVE, path="/metadata/dc.other/0", from_field="/metadata/dc.title/1")
     for patch in (replacing(), remove, move):
