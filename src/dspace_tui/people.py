@@ -123,7 +123,12 @@ def person_boxes(person: DSpaceEPerson | None = None) -> dict[str, Box]:
 
 
 def set_text(obj: DSpaceObject, field: str, text: str) -> list[MetadataPatch]:
-    """What to tell the server so that a field has only this text."""
+    """What to tell the server so that a field has this text. The values in other languages stay."""
+    old = values_in(obj, field)
+    if len(old) > 1:
+        value = Metadata(value=text, language=old[0].language)
+        change = {"op": PatchOperation.REPLACE, "value": value} if text else {"op": PatchOperation.REMOVE}
+        return [MetadataPatch(path=f"/metadata/{field}/0", **change)]
     if not text:
         return [MetadataPatch(op=PatchOperation.REMOVE, path=f"/metadata/{field}")] if values_in(obj, field) else []
     return [MetadataPatch(op=PatchOperation.ADD, path=f"/metadata/{field}", value=[Metadata(value=text)])]
