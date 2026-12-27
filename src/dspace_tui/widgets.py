@@ -57,6 +57,7 @@ class ServerScreen(Screen[None]):
         Binding("3", "app.go('communities')", "Communities", show=False),
         Binding("4", "app.go('mine')", "My DSpace", show=False),
         Binding("5", "app.go('admin')", "Administration", show=False),
+        Binding("g", "app.open_by", "Go to", show=False),
         Binding("slash", "app.find", "Search"),
         Binding("r", "reload", "Reload"),
         Binding("l", "app.account", "Account"),
@@ -332,8 +333,10 @@ class ResultList(ServerList):
     def two_lines(self, item: DSpaceObject, width: int) -> Content:
         date = self.date(item)
         name = Content.styled(objects.title(item), "bold").truncate(width - len(date) - 1, ellipsis=True, pad=True)
-        kind = objects.kind_name(objects.kind(item))
+        is_item = item.type not in ("community", "collection")
+        kind = objects.kind_name(objects.kind(item) if is_item else item.type)
         facts = "; ".join(objects.authors(item)), objects.first(item, "dc.type", "person.jobTitle")
+        facts = facts if is_item else (objects.one_line(objects.abstract(item)),)
         about = " · ".join(fact for fact in facts if fact) or ("" if kind else "No author")
         second = Content.assemble((kind, "$text-accent"), "  " if kind and about else "", (about, "$foreground 60%"))
         second = second.truncate(width, ellipsis=True)

@@ -33,7 +33,10 @@ from dspace_tui.connection import ServerProblem
 from dspace_tui.connection import Threads
 from dspace_tui.connection import ask
 from dspace_tui.connection import open_client
+from dspace_tui.dialogs import Box
+from dspace_tui.dialogs import Form
 from dspace_tui.entities import find_linked
+from dspace_tui.finding import find
 from dspace_tui.home import HomeScreen
 from dspace_tui.item import ItemScreen
 from dspace_tui.item import downloads_folder
@@ -382,6 +385,30 @@ class DSpaceTui(App[None]):
                 behind.action_reload()
 
         self.push_screen(screen, come_back)
+
+    def open_object(self, obj: DSpaceObject) -> None:
+        """Open an item, or go to a community or collection in the tree."""
+        if obj.type == "item":
+            self.open_item(obj)
+        else:
+            self.run_worker(self.show_in_tree(obj), group="follow", exclusive=True)
+
+    async def show_in_tree(self, obj: DSpaceObject) -> None:
+        await self.switch_mode(self.tabs["communities"])
+        while not isinstance(self.screen, CommunitiesScreen):
+            await self.pop_screen()
+        await self.screen.go_to(obj)
+
+    def action_open_by(self) -> None:
+        """Ask for the handle, the DOI or the uuid of something, and open it."""
+
+        async def look(new: dict[str, Any]) -> DSpaceObject:
+            return await find(self.client, new["name"])
+
+        box = Box("Handle, DOI, uuid or address", hint="Such as 123456789/42 or 10.1234/abc", required=True)
+        form = Form("Go to", {"name": box}, look)
+        form.DOING = "Looking for it…"
+        self.push_screen(form, lambda done: self.open_object(form.saved) if done else None)
 
     def download(self, file: DSpaceBitstream) -> None:
         """Save a file. It goes on when the person leaves the item."""

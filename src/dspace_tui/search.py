@@ -19,9 +19,12 @@ from dspace_tui import objects
 from dspace_tui.browse import choose_list
 from dspace_tui.connection import ServerProblem
 from dspace_tui.details import Details
+from dspace_tui.dialogs import Box
 from dspace_tui.dialogs import Choice
+from dspace_tui.dialogs import Form
 from dspace_tui.entities import NEWEST
 from dspace_tui.entities import Group
+from dspace_tui.widgets import QUIET
 from dspace_tui.widgets import FacetList
 from dspace_tui.widgets import ResultList
 from dspace_tui.widgets import ServerScreen
@@ -30,6 +33,22 @@ from dspace_tui.widgets import TopBar
 EMPTY = "Nothing found. Try other words or fewer filters."
 # The facet with the kinds
 KIND = "entityType"
+# What a search can bring, with how the server calls it
+WHAT: dict[str, tuple[str, str | list[str]]] = {
+    "items": ("Items", "item"),
+    "places": ("Communities and collections", ["community", "collection"]),
+    "everything": ("Everything", ["item", "community", "collection"]),
+}
+# How a value is compared, as the server calls it and as it reads after the name of the field
+OPERATORS = {
+    "contains": "has",
+    "notcontains": "doesn't have",
+    "equals": "is",
+    "notequals": "is not",
+    "authority": "has the authority",
+    "notauthority": "doesn't have the authority",
+    "query": "matches",
+}
 SORTS = {
     "score": "Most relevant",
     "dc.title": "Title",
@@ -50,10 +69,13 @@ class SearchScreen(ServerScreen):
 
     AUTO_FOCUS = "#query"
     BINDINGS = [
+        Binding("f", "field", "Field"),
+        Binding("w", "what", "What"),
         Binding("s", "sort", "Sort"),
         Binding("b", "browse", "Browse"),
         Binding("x", "clear", "Clear"),
         Binding("escape", "results", "Results", show=False),
+        *QUIET,
     ]
     SIZE = 20
     # How many values "more…" brings
@@ -63,6 +85,7 @@ class SearchScreen(ServerScreen):
         super().__init__()
         self.tab = "search"
         self.heading = "Items"
+        self.what = "items"
         # What every search here has, besides the words
         self.within = ""
         # The kind of item, such as Person, and the filters and orders that the repository has for it
@@ -142,7 +165,7 @@ class SearchScreen(ServerScreen):
         self.filters = [one for one in self.filters if one[0].name in known]
         if self.sort and self.sort.split(",")[0] not in {option.name for option in accepted.sortOptions}:
             self.sort = None
-            self.query_one("#results").border_title = self.heading
+            self.show_heading()
 
     def asked(self) -> dict:
         words = [
@@ -153,7 +176,7 @@ class SearchScreen(ServerScreen):
         words = [some for some in words if some]
         return {
             "query": " AND ".join(f"({some})" for some in words) if len(words) > 1 else next(iter(words), None),
-            "dso_type": "item",
+            "dso_type": WHAT[self.what][1],
             "scope": self.scope,
             "filters": [search_filter for search_filter, _ in self.filters],
             "configuration": self.configuration,
@@ -175,6 +198,7 @@ class SearchScreen(ServerScreen):
         self.query_one("#query", Input).value = words
         self.scope = scope
         self.kind = ""
+        self.look_for("items")
         self.filters = [(search_filter, label)] if search_filter else []
         self.start(self.search(focus=scope is None))
         if scope:
@@ -196,7 +220,7 @@ class SearchScreen(ServerScreen):
         self.open(event.item)
 
     def open(self, item: Any) -> None:
-        self.app.open_item(item)
+        self.app.open_object(item)
 
     def on_facet_list_chosen(self, event: FacetList.Chosen) -> None:
         self.narrow(event.filter, event.label)
@@ -235,6 +259,63 @@ class SearchScreen(ServerScreen):
         self.show_filters()
         widget.highlighted = highlighted
 
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        # The other searches are only about items
+        return type(self) is SearchScreen if action == "what" else super().check_action(action, parameters)
+
+    def action_what(self) -> None:
+        def chosen(what: str | None) -> None:
+            if what:
+                self.look_for(what)
+                self.start(self.search())
+
+        self.app.push_screen(
+            Choice("Search for", {name: label for name, (label, _) in WHAT.items()}, self.what), chosen
+        )
+
+    def look_for(self, what: str) -> None:
+        self.what = what
+        if type(self) is SearchScreen:
+            self.heading = WHAT[what][0]
+            self.show_heading()
+
+    def show_heading(self) -> None:
+        order = SORTS.get(self.sort.split(",")[0]) or objects.one_line(self.sort.split(",")[0]) if self.sort else ""
+        self.query_one("#results").border_title = Content(f"{self.heading} · {order}" if order else self.heading)
+
+    def action_field(self) -> None:
+        self.start(self.choose_field(), "field")
+
+    async def choose_field(self) -> None:
+        """Compare the values of a field, as the advanced search of the web interface."""
+        try:
+            known = await self.app.ask(
+                self.client.get_search_configuration, self.scope, configuration=self.configuration
+            )
+        except ServerProblem as problem:
+            self.notify(str(problem), severity="error", markup=False)
+            return
+        names = {option.filter: objects.facet_name(option.filter) for option in known.filters}
+        accepted = {operator for option in known.filters for operator in option.operators}
+        ways = {name: label for name, label in OPERATORS.items() if name in accepted}
+        if not names or not ways:
+            self.notify("The repository has no fields to search in.")
+            return
+        boxes = {
+            "field": Box("Field", next(iter(names)), options=names),
+            "way": Box("How", next(iter(ways)), options=ways),
+            "value": Box("Value", hint="Some words, or all of it", required=True),
+        }
+
+        async def send(new: dict[str, Any]) -> tuple[SearchFilter, str]:
+            way = "" if new["way"] == "equals" else f" {ways[new['way']]}"
+            found = SearchFilter(name=new["field"], value=new["value"], operator=new["way"])
+            return found, f"{names[new['field']]}{way}: {objects.one_line(new['value'])}"
+
+        form = Form("Search in a field", boxes, send)
+        form.DOING = "Searching…"
+        self.app.push_screen(form, lambda done: self.narrow(*form.saved) if done else None)
+
     def action_browse(self) -> None:
         self.start(choose_list(self, self.scope), "lists")
 
@@ -267,7 +348,7 @@ class SearchScreen(ServerScreen):
         def sort_by(chosen: str | None) -> None:
             if chosen:
                 self.sort = chosen
-                self.query_one("#results").border_title = Content(f"{self.heading} · {choices[chosen]}")
+                self.show_heading()
                 self.start(self.search())
 
         self.app.push_screen(Choice("Sort by", choices, self.sort), sort_by)
