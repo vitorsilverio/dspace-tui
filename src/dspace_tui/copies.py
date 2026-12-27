@@ -20,16 +20,17 @@ CAN_ASK = "canRequestACopy"
 AT_ONCE = 25
 
 
-async def closed_files(
-    client: AsyncDSpaceClient, user: str | None, item: DSpaceObject, files: Sequence[DSpaceBitstream]
-) -> frozenset[str]:
-    """The files that the person can't open, but can ask for."""
+async def has_closed_files(client: AsyncDSpaceClient, user: str | None, item: DSpaceObject) -> bool:
+    """Whether there is a file that the person can't open, but can ask for."""
     try:
-        if not (await client.get_authorizations_of_objects([item], user, [CAN_ASK])).objects:
-            return frozenset()
+        return bool((await client.get_authorizations_of_objects([item], user, [CAN_ASK])).objects)
     except DSpaceApiError:
         # The list of the files is worth more than this
-        return frozenset()
+        return False
+
+
+async def closed_files(client: AsyncDSpaceClient, user: str | None, files: Sequence[DSpaceBitstream]) -> frozenset[str]:
+    """The files that the person can't open, but can ask for."""
 
     async def ask(some: Sequence[DSpaceBitstream]) -> list[str]:
         rights = await client.get_authorizations_of_objects(list(some), user, [CAN_ASK], size=len(some))

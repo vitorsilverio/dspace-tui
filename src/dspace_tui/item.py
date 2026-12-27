@@ -1,5 +1,6 @@
 """An item with its files."""
 
+import asyncio
 import re
 from collections.abc import Callable
 from contextlib import suppress
@@ -32,6 +33,7 @@ from dspace_tui.connection import every
 from dspace_tui.connection import together
 from dspace_tui.copies import CopyForm
 from dspace_tui.copies import closed_files
+from dspace_tui.copies import has_closed_files
 from dspace_tui.details import Details
 from dspace_tui.dialogs import Box
 from dspace_tui.dialogs import Choice
@@ -282,15 +284,21 @@ class ItemScreen(ServerScreen):
             self.go_to_related()
 
     async def find_files(self) -> tuple[list[DSpaceBitstream], frozenset[str]]:
+        """The files, and which ones are not open to the person."""
         client, session = self.client, self.app.session
-        files = [
+        user = session.user if session else None
+        files, some_are_closed = await asyncio.gather(self.files_of_item(), has_closed_files(client, user, self.item))
+        return files, await closed_files(client, user, files) if some_are_closed else frozenset()
+
+    async def files_of_item(self) -> list[DSpaceBitstream]:
+        client = self.client
+        return [
             file
             for bundle in await every(client, client.get_item_bundles(self.item, size=100))
             # The other bundles have what the repository made or keeps, such as thumbnails and the license
             if bundle.name == "ORIGINAL"
             for file in await every(client, client.get_bundle_bitstreams(bundle, size=100))
         ]
-        return files, await closed_files(client, session.user if session else None, self.item, files)
 
     async def load_place(self) -> None:
         client = self.client

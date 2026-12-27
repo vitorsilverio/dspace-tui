@@ -168,7 +168,7 @@ class Depositing:
             return 404, b""
         if self.modes and path == "core/edititems/search/findModesById":
             return a_list("edititemmodes", [{"id": name, "name": name, "label": None} for name in self.modes])
-        if found := re.fullmatch(r"core/edititems/([\w:-]+)(/\w+)?", unquote(path)):
+        if found := re.fullmatch(r"core/edititems/([\w-]+:\w+)(/\w+)?", unquote(path)):
             return self.change(method, self.submissions["edititem", found[1]], found[2], body)
         if found := re.fullmatch(r"workflow/(\w+)s/(\d+)(/\w+)?", path):
             return self.review(method, (found[1], int(found[2])), found[3], body)
