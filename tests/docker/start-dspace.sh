@@ -24,6 +24,10 @@ if [ ! -f /tmp/configured ]; then
   </bean>
 </beans>
 XML
+  # Looks for the ISSN where the form of a submission has it, as newer versions do
+  if [ -f spring/api/sherpa.xml ] && ! grep -q dc.identifier.issn spring/api/sherpa.xml; then
+    sed -i 's#<value>creativeworkseries.issn</value>#&<value>dc.identifier.issn</value>#' spring/api/sherpa.xml
+  fi
   # Fills the ORCID queue when an item changes, which DSpace 7 to 9 don't do by default
   sed -i '/^event.dispatcher.default.consumers/{/orcidqueue/!s/$/, orcidqueue/}' dspace.cfg
   # Lets the REST API run the script that looks for suggestions, which is only for the command line. DSpace 7 has none

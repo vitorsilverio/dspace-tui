@@ -16,6 +16,11 @@ asks for one and lists the repositories that you used before. Press `c` to go to
 The first screen shows how much there is in the repository, how many items it has from each period, and the most recent
 submissions. The authors, subjects and dates at the side are links: press `enter` on one to search for its items.
 
+### About the repository
+Press `i` for its version, its addresses and the user agreement. The privacy statement is only in the web interface, and the app
+says where. **Write to the repository** sends a
+message to who takes care of it, also without a login. It is only there when the repository has an address for these messages.
+
 ### Items with a wrong date
 ![The last 100 years, and the key for the wrong dates](dates.png)
 
@@ -71,6 +76,8 @@ Press `enter` on an item to open it.
 - `m` shows all its metadata, and not only what people usually read.
 - `d` downloads the file with the cursor to your downloads folder. It never replaces a file that is there, and it goes on if
   you leave the item.
+- When a file is not open to you, `enter` asks for a copy, of that file or of all of them. Who takes care of the item gets an
+  email, and the answer comes to yours. Not every repository takes these requests.
 - `t` shows how much it was [visited and downloaded](system.md#statistics).
 - `o` opens the page of the item in the browser, and `y` copies its address.
 

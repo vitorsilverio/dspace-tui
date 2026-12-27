@@ -113,7 +113,7 @@ async def change_password(client: AsyncDSpaceClient, person: DSpaceEPerson, new:
 
 
 def times_of(subscription: Subscription) -> str:
-    return ", ".join(text for one, text in TIMES.items() if one in subscription.frequencies)
+    return ", ".join(text for one, text in TIMES.items() if one in subscription.frequencies).capitalize()
 
 
 async def subscription_to(client: AsyncDSpaceClient, user: str, target: DSpaceObject) -> Subscription | None:

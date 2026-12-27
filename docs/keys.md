@@ -10,7 +10,7 @@ The footer shows the main keys of each screen. The mouse works too.
 | `5` | Administration, when you may |
 | `/` | Type a search |
 | `g` | Go to a handle, a DOI or a uuid |
-| `l` | Log in, or see your account and your researcher profile, act as someone else, and log out |
+| `l` | Log in, or see and change your account and your researcher profile, act as someone else, and log out |
 | `ctrl+b` | Go back to be you, after acting as someone else |
 | `c` | Change the repository |
 | `r` | Ask the server again |
@@ -35,12 +35,14 @@ The footer shows the main keys of each screen. The mouse works too.
 | `space` | Open or close a community, in the tree |
 | `f` | Search inside a community or collection, in the tree, or go to what starts with some letters, in a list to browse |
 | `t` | Visits and downloads, on the home page and in the tree |
+| `w` | Get emails about what is new in a community or a collection, in the tree |
+| `i` | About the repository, on the home page |
 | `w` | Find the items with a wrong date, on the home page, when they spoil the chart |
 
 ## An item
 | Key | What it does |
 | --- | --- |
-| `d` | Download the file |
+| `d` | Download the file, or ask for a copy when it is not open to you |
 | `m` | All the metadata, or only the main ones |
 | `v` | Its versions, when it has more than one |
 | `t` | Its visits and downloads |

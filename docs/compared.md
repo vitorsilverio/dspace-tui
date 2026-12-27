@@ -18,16 +18,22 @@ What you see also depends on your repository, and on what your account may do.
 | The page of an item, with its files, versions, related items and state | Enter, on any item |
 | Open something by its handle, DOI or uuid | g |
 | Download a file | d, on an item |
+| Ask for a copy of a file that is closed | enter, on a file of an item |
 | Visits and downloads of the site, a community, a collection or an item | t |
 | The alert for everyone, at the top | Home |
 | Log in and out, with a password, LDAP, Shibboleth, OpenID Connect, ORCID or SAML | l |
 | Act as someone else | l, or o in the page of a person |
+| Change your name, phone, language and password | l > Your account |
 | Your researcher profile, with what goes to ORCID | l > Your researcher profile |
 | Connect your profile with ORCID | l > Your researcher profile |
+| Emails about what is new in a community or a collection | w, in the tree, and l > Your account |
+| Send a message to who takes care of the repository | i, on the home page |
+| Read the privacy statement and the user agreement, and accept it | i, on the home page |
 | Your submissions and reviews | My DSpace |
 | Start, fill in, send and delete a submission | My DSpace |
 | Fields of a submission with other fields inside | My DSpace |
 | Move a submission to another collection | m, in the submission |
+| Choose the address of an item, and see the policy of a journal, in a submission | My DSpace |
 | Start a submission from another service | i, in My DSpace |
 | Take, approve, reject, rate, edit and give back a review | My DSpace |
 | The submissions and reviews of everyone | Administration > Waiting submissions |
@@ -39,6 +45,7 @@ What you see also depends on your repository, and on what your account may do.
 | Show an item in other collections | e, on the item or the collection |
 | Edit the metadata of an item | e, on the item |
 | Who can see each value of the metadata | v, in the metadata of the item |
+| Edit an item with the form of a submission | e, on the item |
 | The files of an item: add, describe, order, move and delete | e, on the item |
 | Put a new file in the place of another | enter, on a file of the item |
 | Permissions of each thing | e |
@@ -64,17 +71,6 @@ What you see also depends on your repository, and on what your account may do.
 | Edit the user agreement, and ask everyone to accept it again | Administration > Texts of the site |
 | Quality assurance, and publications that may be of a researcher | Administration > Quality assurance, Suggested publications |
 | Services and messages of COAR Notify | Administration > Notify services, Notify messages |
-
-## What is still to come
-| In the web interface | Version |
-| --- | --- |
-| Ask for a copy of a file that is closed | 0.16.0 |
-| Change your name, phone, language and password | 0.16.0 |
-| Emails about what is new in a community or a collection | 0.16.0 |
-| Send a message to who takes care of the repository | 0.16.0 |
-| Read the privacy statement and the user agreement, and accept it | 0.16.0 |
-| Choose the address of an item, and see the policy of a journal, in a submission | 0.16.0 |
-| Edit an item with the form of a submission | 0.16.0 |
 
 ## What stays out
 | In the web interface | Why |

@@ -106,7 +106,7 @@ async def test_the_list_of_what_is_watched(server, terminal, reader):
     reader.subscribe("gone", "W")
     async with terminal(server.url) as here:
         await open_account(here)
-        assert "Every day, Every month" in here.text and "[red]Physics" in here.text
+        assert "Every day, every month" in here.text and "[red]Physics" in here.text
         await here.point("#form", "Theses")
         await here.press("enter")
         here.app.screen.query_one("#DAILY").value = False

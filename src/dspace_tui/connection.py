@@ -3,7 +3,6 @@
 import asyncio
 import copy
 import io
-import json
 import re
 import threading
 from collections.abc import Awaitable
@@ -138,11 +137,9 @@ async def ask(function: Callable[..., Awaitable[T]], *args: Any, **kwargs: Any) 
 
 def problems_in(message: str | None) -> list[tuple[str, str]]:
     """What the server says that would be wrong with an item, each with its place in the form."""
-    try:
-        found = json.loads(message or "")
-        return [(one["message"], path) for one in found for path in one["paths"]]
-    except (ValueError, TypeError, KeyError):
-        return []
+    # dspace-client keeps the start of the answer, so a long one is not JSON any more
+    found = re.findall(r'"message": ?"(error\.validation[^"]*)", ?"paths": ?\[([^\]]*)', message or "")
+    return [(name, path) for name, paths in found for path in re.findall(r'"([^"]*)"', paths)]
 
 
 def explain(error: Exception) -> str:

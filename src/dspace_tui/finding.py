@@ -29,6 +29,8 @@ async def find(client: AsyncDSpaceClient, text: str) -> DSpaceObject:
     ids = [match[0] for match in UUID.finditer(text)]
     asks = [lambda: client.find_object(ids[-1])] if ids else []
     asks += [] if ids else [lambda name=name: client.find_by_identifier(name) for name in ways_to_say(text) if name]
+    if own := re.search(r"/(?:entities/[^/]+|items)/([^/?#]+)", text) if not ids else None:
+        asks = [lambda: client.find_item_by_custom_url(own[1])]
     for ask in asks:
         try:
             found = await ask()

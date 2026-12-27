@@ -23,6 +23,13 @@ can't change anything there.
 - Values that come from a related item, such as a person, can only be changed there.
 - A new text loses the authority of the old one, because it was about the old text. Changing only the language keeps it.
 
+### With the form of a submission
+In DSpace 10, **Edit it with the form** opens the item in the same steps and fields of a [submission](submissions.md#fill-it-in),
+each with its help and its lists. Some repositories also let people edit this way what they sent, or the page about themselves.
+
+Each change is saved at once, and everyone sees it. The server refuses one that leaves more things missing than before. When the
+item has more values than the form has room for, such as its title in another language, the others stay as they are.
+
 ## Files
 **Files** has all the files of the item, in the groups that DSpace keeps them in. People see the ones in `ORIGINAL`. The others
 have what the repository makes or keeps, such as thumbnails and the license.

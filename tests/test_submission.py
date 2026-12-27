@@ -2,6 +2,7 @@ from datetime import date
 
 import pytest
 from conftest import log_in
+from depositing import value
 
 
 @pytest.fixture
@@ -35,9 +36,9 @@ async def test_shows_the_form(form):
 
 
 async def test_a_step_that_this_app_does_not_have(server, form):
-    server.depositing.steps.append(("address", "custom-url", None, None))
+    server.depositing.steps.append(("sample", "sample", None, None))
     async with form() as here:
-        assert "Address of the page" in here.text
+        assert "Sample" in here.text
         assert "Only in the web interface" in here.text
 
 
@@ -302,3 +303,139 @@ async def test_who_sees_the_values(server, form):
         await here.press("enter")
         [value] = here.sections["describe"]["dc.subject"]
         assert (value["value"], value["securityLevel"]) == ("Water", 0)
+
+
+@pytest.fixture
+def item_form(server, terminal, managed):
+    """Opens the form of an item that is in the repository."""
+    from contextlib import asynccontextmanager
+
+    server.depositing.modes = ["FULL"]
+    server.depositing.kind = "Person"
+    submission = server.depositing.add("item-25:FULL", "edititem", dc_title="On light")
+
+    @asynccontextmanager
+    async def opened():
+        async with terminal(server.url, size=(150, 50)) as here:
+            await log_in(here)
+            await here.press("enter", "e")
+            await here.point("OptionList", "Edit it with the form")
+            await here.press("enter")
+            here.sections = submission["sections"]
+            yield here
+
+    return opened
+
+
+async def test_edits_an_item_that_is_in_the_repository(server, item_form):
+    async with item_form() as here:
+        assert "In the repository. What you" in here.text
+        assert "Send" not in here.text and "Move" not in here.text
+        await here.press("ctrl+s", "m")
+        await here.point("#form", "Title")
+        await here.press("enter")
+        await here.type("s")
+        await here.press("enter")
+        assert saved(here, "dc.title") == ["On lights"]
+        server.requests.clear()
+        await here.press("escape")
+        assert any(path.startswith("/server/api/core/items/item-25?") for path in server.requests)
+
+
+async def test_one_of_several_forms(server, terminal, managed):
+    server.depositing.modes = ["FULL", "OWNER"]
+    server.depositing.add("item-25:OWNER", "edititem", dc_title="On light")
+    async with terminal(server.url) as here:
+        await log_in(here)
+        await here.press("enter", "e")
+        await here.point("OptionList", "Edit it with the form")
+        await here.press("enter")
+        await here.point("OptionList", "Owner")
+        await here.press("enter")
+        assert "In the repository" in here.text
+
+
+async def test_keeps_the_values_that_the_form_has_no_room_for(server, item_form):
+    async with item_form() as here:
+        here.sections["describe"]["dc.title"] = [
+            value("Light") | {"language": "en"},
+            value("Luz") | {"language": "pt_BR"},
+        ]
+        here.sections["describe"]["dc.subject"] = [
+            value("sun") | {"language": "en"},
+            value("sol") | {"language": "pt_BR"},
+        ]
+        await here.press("r")
+        await here.point("#form", "Title")
+        await here.press("enter")
+        assert "The other values stay as they are" in here.text
+        await here.type("s")
+        await here.press("enter")
+        assert saved(here, "dc.title") == ["Lights", "Luz"]
+        await here.point("#form", "Subject")
+        await here.press("enter")
+        here.app.screen.query_one("TextArea").text = "sun\nsóis"
+        await here.press("ctrl+s")
+        found = here.sections["describe"]["dc.subject"]
+        assert [(one["value"], one["language"]) for one in found] == [("sun", "en"), ("sóis", "pt_BR")]
+
+
+async def test_the_address_of_the_page(server, item_form):
+    server.depositing.steps.append(("page", "custom-url", None, None))
+    async with item_form() as here:
+
+        async def write(last: str) -> None:
+            here.app.screen.query_one("#last").value = last
+            await here.press("ctrl+s")
+
+        await here.point("#form", "Last part of the address")
+        await here.press("enter")
+        await write("jane doe")
+        # Only what is wrong now, and not what was missing before
+        assert "It can only have letters, digits, - and _" in here.text
+        await write("jane-doe")
+        assert here.sections["page"] == {"url": "jane-doe"}
+        assert "https://repository.example.org" in here.text
+        await here.press("enter")
+        await write("jane")
+        assert here.sections["page"] == {"url": "jane", "redirected-urls": ["jane-doe"]}
+        await here.point("#form", "An old one")
+        await here.press("delete")
+        assert here.sections["page"] == {"url": "jane", "redirected-urls": []}
+        await here.point("#form", "Last part of the address")
+        await here.press("enter")
+        await write("")
+        assert "page" not in here.sections
+
+
+async def test_what_the_publisher_allows(server, form):
+    server.depositing.steps.append(("policy", "opfPolicy", None, None))
+    version = {
+        "articleVersion": "accepted",
+        "embargo": {"amount": 12, "units": "months"},
+        "locations": ["Any [b]site", "Home page"],
+        "licenses": ["CC BY"],
+        "conditions": None,
+    }
+    policies = [
+        {"permittedVersions": [version], "urls": {"https://example.org/rules": "Rules"}},
+        {"openAccessProhibited": True},
+    ]
+    journal = {"titles": ["Tides"], "publisher": {"name": "Test Press"}, "policies": policies}
+    async with form() as here:
+        assert "It needs the ISSN" in here.text
+        here.sections["policy"] = {
+            "retrievalTime": "2030-01-31T00:00:00Z",
+            "opfResponse": {"error": False, "journals": [journal]},
+        }
+        await here.press("r")
+        assert "After 12 months · Any [b]site and 1 more" in here.text
+        assert "The publisher doesn't allow it" in here.text and "Last time on 2030-01-31" in here.text
+        await here.point("#form", "Accepted version")
+        assert "CC BY" in here.text and "Rules: https://example.org/rules" in here.text
+        await here.point("#form", "Ask again")
+        await here.press("enter")
+        assert "retrievalTime" not in here.sections["policy"]
+        here.sections["policy"] = {"sherpaResponse": {"error": True, "message": "No results found"}}
+        await here.press("r")
+        assert "No answer" in here.text
