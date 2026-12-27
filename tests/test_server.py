@@ -1050,7 +1050,9 @@ def no_profile(admin):
     take_out()
 
 
-async def test_a_profile_that_goes_to_orcid(terminal, admin, studies, no_profile):
+async def test_a_profile_that_goes_to_orcid(terminal, admin, studies, no_profile, monkeypatch):
+    # The simulated ORCID takes the ORCID iD as the code
+    monkeypatch.setattr("dspace_tui.orcid.wait_for_answer", lambda *_: "0000-0002-1825-0097")
     me = admin.get_current_user()
     person = {"dc.title": "Admin, Zoe", "dspace.entity.type": "Person", "person.email": me.email}
     async with terminal(SERVER) as here:
@@ -1070,9 +1072,9 @@ async def test_a_profile_that_goes_to_orcid(terminal, admin, studies, no_profile
         await here.point("OptionList", "Admin, Zoe")
         await here.press("enter")
         assert "Not connected" in here.text
-        # On the web, ORCID gives the code of the person
-        admin.connect_orcid(me, "0000-0002-1825-0097")
-        await here.press("r")
+        await here.point("#form", "Your ORCID iD")
+        await here.press("enter")
+        assert "0000-0002-1825-0097" in here.text
         await here.point("#form", "When it is sent")
         await here.press("enter")
         await fill_boxes(here, biographical=True)

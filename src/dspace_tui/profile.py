@@ -1,6 +1,5 @@
 """The researcher profile of who is logged in: the item that describes them, and what goes from it to ORCID."""
 
-import webbrowser
 from typing import Any
 
 from dspace import DSpaceApiError
@@ -22,6 +21,8 @@ from dspace_tui.dialogs import Question
 from dspace_tui.manage import ManageScreen
 from dspace_tui.manage import allowed
 from dspace_tui.manage import attempt
+from dspace_tui.orcid import ConnectScreen
+from dspace_tui.orcid import connect
 from dspace_tui.quality import source_name
 from dspace_tui.rows import FormList
 from dspace_tui.rows import Row
@@ -144,7 +145,8 @@ class ProfileScreen(ManageScreen):
         rows = [Row("ORCID", is_heading=True)]
         if not profile.orcid:
             help = (
-                "ORCID only lets people agree on its own site.\n\nPress enter to go there, from your page on the web."
+                "ORCID only lets people agree on its own site.\n\nPress enter to go there, in a window that opens and "
+                "closes by itself."
             )
             return [*rows, Row("Your ORCID iD", "Not connected", help=help, open=self.connect)]
         chosen = profile.orcidSynchronization
@@ -219,10 +221,14 @@ class ProfileScreen(ManageScreen):
         if not site.startswith(("http://", "https://")):
             self.notify("The server doesn't say where its web interface is.", severity="warning")
             return
-        address = f"{site}/entities/person/{self.item.uuid}/orcid"
-        opened = webbrowser.open(address)
-        title = "Connect it in the browser, and press r here" if opened else "Connect it on this page"
-        self.notify(address, title=title, markup=False)
+        client, user, back = self.client, self.user, f"{site}/entities/person/{self.item.uuid}/orcid"
+
+        def done(connected: bool | None) -> None:
+            if connected:
+                self.notify("Now choose what goes to ORCID.", title="It is connected", markup=False)
+                self.action_reload()
+
+        self.app.push_screen(ConnectScreen(lambda: connect(client, user, back)), done)
 
     def disconnect(self) -> None:
         def answer(yes: bool | None) -> None:

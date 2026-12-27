@@ -7,6 +7,9 @@ from test_admin import open_section
 from test_system import manage_collection
 from test_system import pick
 
+from dspace_tui import orcid
+from dspace_tui.connection import ServerProblem
+
 
 async def open_item(here) -> None:
     await log_in(here)
@@ -373,15 +376,78 @@ def connected(integrating, managed):
     return integrating
 
 
-async def test_connects_with_orcid_on_the_web(server, terminal, connected, monkeypatch):
-    opened = []
-    monkeypatch.setattr("dspace_tui.profile.webbrowser.open", lambda address: opened.append(address) or True)
+@pytest.fixture
+def unconnected(connected, monkeypatch):
+    """A profile to connect, and what the window of the browser answers, by the address where it opens."""
     connected.profile |= {"orcid": None, "orcidSynchronization": None}
+    connected.opened = []
+    connected.comes_back = "?code=0000-0002-1825-0097"
+
+    def window(address, back, given_up):
+        connected.opened.append(address)
+        if isinstance(connected.comes_back, Exception):
+            raise connected.comes_back
+        while not connected.comes_back and not given_up.wait(0.01):
+            pass
+        return orcid.answer_in(f"{back}{connected.comes_back}")
+
+    monkeypatch.setattr("dspace_tui.orcid.wait_for_answer", window)
+    return connected
+
+
+async def open_orcid(here) -> None:
+    await open_profile(here)
+    await here.point("#form", "Your ORCID iD")
+    await here.press("enter")
+
+
+async def test_connects_with_orcid(server, terminal, unconnected):
+    async with terminal(server.url) as here:
+        await open_orcid(here)
+        [address] = unconnected.opened
+        assert address.startswith("https://orcid.example.org/authorize?client_id=APP-1&response_type=code&")
+        assert "scope=%2Fauthenticate+%2Fread-limited" in address
+        # Where the site of the repository is, as ORCID knows it. Nothing has to be there
+        assert address.endswith(
+            "redirect_uri=https%3A%2F%2Frepository.example.org%2Fentities%2Fperson%2Fperson-1%2Forcid"
+        )
+        assert here.notices == ["Now choose what goes to ORCID."]
+        assert "0000-0002-1825-0097" in here.text and "Only when you send it" in here.text
+
+
+async def test_does_not_agree_at_orcid(server, terminal, unconnected):
+    unconnected.comes_back = "?error=access_denied"
+    async with terminal(server.url) as here:
+        await open_orcid(here)
+        assert "You didn't agree on the site of ORCID, so nothing changed." in here.text
+        await here.press("escape")
+        assert "Not connected" in here.text
+
+
+async def test_gives_up_connecting(server, terminal, unconnected):
+    unconnected.comes_back = ""
     async with terminal(server.url) as here:
         await open_profile(here)
         await here.point("#form", "Your ORCID iD")
-        await here.press("enter")
-        assert opened == ["https://repository.example.org/entities/person/person-1/orcid"]
+        await here.pilot.press("enter")
+        await here.pilot.pause(0.2)
+        assert "Log in and agree in the window that opens." in here.text
+        await here.press("escape")
+        assert "Not connected" in here.text
+
+
+async def test_the_window_needs_another_part(server, terminal, unconnected):
+    unconnected.comes_back = ImportError("No module named 'playwright'")
+    async with terminal(server.url) as here:
+        await open_orcid(here)
+        assert "dspace-tui[browser]" in here.text
+
+
+def test_what_orcid_says_is_wrong():
+    with pytest.raises(ServerProblem, match="ORCID refused it: Bad scope"):
+        orcid.answer_in("https://example.org/?error=invalid_scope&error_description=Bad+scope")
+    with pytest.raises(ServerProblem, match="it gave no code"):
+        orcid.answer_in("https://example.org/")
 
 
 async def test_chooses_what_goes_to_orcid(server, terminal, connected):

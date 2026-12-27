@@ -17,7 +17,9 @@ What you see also depends on your repository, and on what your account may do.
 | Visits and downloads of the site, a community, a collection or an item | t |
 | The alert for everyone, at the top | Home |
 | Log in and out, with a password, LDAP, Shibboleth, OpenID Connect, ORCID or SAML | l |
+| Act as someone else | l, or o in the page of a person |
 | Your researcher profile, with what goes to ORCID | l > Your researcher profile |
+| Connect your profile with ORCID | l > Your researcher profile |
 | Your submissions and reviews | My DSpace |
 | Start, fill in, send and delete a submission | My DSpace |
 | Start a submission from another service | i, in My DSpace |
@@ -53,8 +55,6 @@ What you see also depends on your repository, and on what your account may do.
 | In the web interface | Version |
 | --- | --- |
 | Browse everything by author, subject, title, date and the other indexes | 0.14.0 |
-| Act as someone else | 0.14.0 |
-| Connect your profile with ORCID | 0.14.0 |
 | Fields of a submission with other fields inside | 0.14.0 |
 | Search for a value in a field, such as a title that starts with a word | 0.15.0 |
 | Search that also finds communities and collections | 0.15.0 |

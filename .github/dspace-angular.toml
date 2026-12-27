@@ -114,7 +114,7 @@ signs = [
 
 [[function]]
 name = "Act as someone else"
-version = "0.14.0"
+where = "l, or o in the page of a person"
 signs = ["permission loginOnBehalfOf", "folder shared/impersonate-navbar"]
 
 [[function]]
@@ -135,7 +135,7 @@ signs = [
 
 [[function]]
 name = "Connect your profile with ORCID"
-version = "0.14.0"
+where = "l > Your researcher profile"
 signs = [
     "page /items/:id/orcid", "permission canSynchronizeWithORCID", "menu item-orcid.menu.ts", "menu item.page.orcid.tooltip",
     "operation unlinkOrcid", "folder item-page/orcid-page",
