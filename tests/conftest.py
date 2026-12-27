@@ -25,6 +25,7 @@ import pytest
 from administering import Administering
 from depositing import Depositing
 from integrating import Integrating
+from linking import Linking
 from managing import TOP
 from managing import Managing
 from queuing import Queue
@@ -95,6 +96,7 @@ class FakeDSpace:
     running: Running = field(default_factory=Running)
     integrating: Integrating = field(default_factory=Integrating)
     queue: Queue = field(default_factory=Queue)
+    linking: Linking = field(default_factory=Linking)
     # Lets a test see the app while the server is still thinking
     ready: threading.Event = field(default_factory=threading.Event)
 
@@ -128,6 +130,10 @@ class FakeDSpace:
         """The items that have, or don't have, the fields in the words of a search. The order is the one they are in."""
         [words] = query["query"]
         found = self.items
+        if "withdrawn:true OR" in words:
+            text = words.rpartition(" AND (")[2].rstrip(")").lower() if " AND " in words else ""
+            hidden = [item for item in found if item["withdrawn"] or not item["discoverable"]]
+            return [item for item in hidden if text in item["name"].lower()]
         if scope := query.get("scope"):
             found = [item for item in found if item["uuid"] in self.inside.get(scope[0], [])]
         for sign, name in re.findall(r"(-?)([\w.]+):\[\* TO \*\]", words):
@@ -217,6 +223,8 @@ def a_list(name: str, objects: list[dict]) -> dict:
 @pytest.fixture
 def server() -> Iterator[FakeDSpace]:
     fake = FakeDSpace()
+    fake.linking.find = lambda path: fake.managing.objects.get(path) or fake.replies[f"/server/api/{path}"][1]
+    fake.linking.submit = lambda: fake.depositing.with_errors(fake.depositing.add(100))
     fake.ready.set()
 
     class Handler(BaseHTTPRequestHandler):
@@ -269,7 +277,10 @@ def server() -> Iterator[FakeDSpace]:
             else:
                 what = (method, path, parse_qs(query), body)
                 fake.queue.acting_as = self.headers.get("X-On-Behalf-Of")
-                parts = (fake.queue, fake.integrating, fake.running, fake.administering, fake.depositing, fake.managing)
+                parts = (
+                    *(fake.queue, fake.linking, fake.integrating, fake.running),
+                    *(fake.administering, fake.depositing, fake.managing),
+                )
                 self.answer(*next(filter(None, (part.answer(*what) for part in parts)), (404, b"")))
 
         def do_GET(self):
@@ -287,6 +298,7 @@ def server() -> Iterator[FakeDSpace]:
                 fake.ready.wait(5)
             status, body, *headers = (
                 fake.queue.answer("GET", path, parse_qs(query), b"")
+                or fake.linking.answer("GET", path, parse_qs(query), b"")
                 or fake.integrating.answer("GET", path, parse_qs(query), b"")
                 or fake.running.answer("GET", path, parse_qs(query), b"")
                 or fake.administering.answer("GET", path, parse_qs(query), b"")

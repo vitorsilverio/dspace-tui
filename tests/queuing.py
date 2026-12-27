@@ -131,7 +131,8 @@ class Queue:
                 return 200, {"id": one["step"], "type": "workflowstep"}
 
     def change(self, method: str, path: str, query: dict[str, list[str]], body: bytes) -> tuple[int, Any] | None:
-        number = int(found[0]) if (found := re.search(r"9\d\d$", body.decode() if method == "POST" else path)) else 0
+        place = body.decode(errors="replace") if method == "POST" else path
+        number = int(found[0]) if (found := re.search(r"9\d\d$", place)) else 0
         if number not in self.submissions:
             return None
         if number in self.stuck:

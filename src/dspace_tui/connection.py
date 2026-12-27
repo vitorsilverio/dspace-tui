@@ -87,7 +87,12 @@ async def together(function: Callable[[Any], Awaitable[T]], things: Iterable[Any
         async with turn:
             return await function(thing)
 
-    return await asyncio.gather(*(run(thing) for thing in things), return_exceptions=True)
+    answers = await asyncio.gather(*(run(thing) for thing in things), return_exceptions=True)
+    for answer in answers:
+        if isinstance(answer, asyncio.CancelledError):
+            # Nobody waits for the answers any more
+            raise answer
+    return answers
 
 
 def none_failed(answers: Iterable[T | Exception]) -> list[T]:

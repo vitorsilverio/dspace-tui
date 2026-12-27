@@ -42,6 +42,7 @@ Some things don't go with it:
 
 - The old address says that the item was withdrawn. It doesn't lead to the one that stays. DSpace has no way to do that, but each
   of the two has the address of the other in its metadata, in `dc.relation.replaces` and `dc.relation.isreplacedby`.
+- To see it again, and decide what to do with it, press `5` and choose **Withdrawn or hidden**.
 - The visits and downloads stay with the item that was withdrawn.
 - A DOI that the repository registered still leads to the old address. Change it where it is registered.
 - The people, projects and other items that are related to it. The [item](explore.md) shows them before you choose.

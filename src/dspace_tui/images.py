@@ -3,12 +3,15 @@
 Some terminals show the picture itself, and the others colored blocks. textual-image finds out which one this is.
 """
 
+import asyncio
 import io
 import sys
 from contextlib import suppress
 from importlib.util import find_spec
 from typing import Any
 
+from dspace import AsyncDSpaceClient
+from dspace import DSpaceBitstream
 from textual.containers import Vertical
 from textual.widgets import Static
 
@@ -53,6 +56,13 @@ def read(content: bytes) -> Any | None:
     except Exception:
         # Pillow has many ways to complain about a broken file, and none of them matters here
         return None
+
+
+async def fetch(client: AsyncDSpaceClient, file: DSpaceBitstream | None) -> Any | None:
+    """The picture in a file of the repository, if it is a small one."""
+    if file is None or (file.sizeBytes or 0) > MOST_BYTES:
+        return None
+    return await asyncio.to_thread(read, await client.get_bitstream_content(file))
 
 
 class Picture(Vertical):

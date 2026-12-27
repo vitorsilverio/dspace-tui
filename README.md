@@ -2,8 +2,9 @@
 [![Version](https://img.shields.io/pypi/v/dspace-tui)](https://pypi.org/project/dspace-tui/)
 [![CI](https://github.com/vitorsilverio/dspace-tui/actions/workflows/ci.yml/badge.svg)](https://github.com/vitorsilverio/dspace-tui/actions/workflows/ci.yml)
 
-Explore and manage any [DSpace](https://dspace.org) repository from the terminal. It works with DSpace 7 or later, through
-its REST API, with nothing to install on the server.
+Explore and manage any [DSpace](https://dspace.org) repository from the terminal. It helps administrators to control their
+DSpaces without the web interface running. It works with DSpace 7 or later, only through its REST API, with nothing to install
+or change on the server.
 
 It is made with [Textual](https://textual.textualize.io) and
 [dspace-client](https://github.com/vitorsilverio/dspace-client).
@@ -44,6 +45,8 @@ app asks for one and shows the servers that you used before.
 - **Items:** what they are about, all their metadata, and their files, to download.
 - **Content administration:** press `e` on an item, a collection or a community to edit its metadata, files and permissions,
   to move, hide, withdraw or delete it, or to create something in it. You only see what the server lets you do.
+- **Versions and relations:** start a new version of an item and say what is different in it, relate it to people and projects,
+  and show it in other collections. Give a collection a logo, and what its new items start with.
 - **Metadata check-up:** what is missing in the items, and the spaces, accents, dates and numbers that are wrong. See each
   value before and after, correct many at once, and undo it if you change your mind.
 - **Repeated items:** find the ones with the same DOI, or with the same title, author and year. Choose the one that stays, bring
@@ -101,6 +104,7 @@ The footer shows the other keys of each screen, and the mouse works too.
 | 0.9.0 | What waits for a review: how long, for whom, and what to do about many of them at once |
 | 0.10.0 | Metadata check-up: what is missing or wrong in the items, corrected many at once, with a way back |
 | 0.11.0 | Repeated items: find them, compare them and make one of each group, without deleting anything |
+| 0.12.0 | Content: versions, relations with other items, other collections, logos and item templates |
 | 1.0.0 | Everything that an administrator does in the web interface that makes sense in a terminal |
 
 The [milestones](https://github.com/vitorsilverio/dspace-tui/milestones) show what is done.

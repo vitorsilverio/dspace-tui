@@ -72,7 +72,9 @@ Input.box:focus { background-tint: $background 0%; }
 /* Communities */
 #tree { width: 2fr; background: $background; }
 #selected { width: 3fr; }
-#about { height: auto; max-height: 40%; }
+#who { height: auto; max-height: 40%; }
+#about { width: 1fr; height: auto; max-height: 100%; }
+#logo { width: 30%; max-width: 26; height: auto; padding: 1 1 0 1; align-horizontal: center; display: none; & > * { width: auto; height: auto; max-height: 10; } }
 #inside { height: 1fr; }
 Tree { background: $background; }
 Tree:focus { background-tint: $background 0%; }

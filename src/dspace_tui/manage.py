@@ -55,10 +55,14 @@ async def allowed(client: AsyncDSpaceClient, user: str | None, obj: DSpaceObject
 
 async def fetch(client: AsyncDSpaceClient, obj: DSpaceObject) -> DSpaceObject:
     """The object as it is now."""
+    if obj.type == "itemtemplate":
+        return await client.get_item_template(obj)
     return await getattr(client, f"get_{obj.type}")(obj)
 
 
 async def update(client: AsyncDSpaceClient, obj: DSpaceObject, patches: list[MetadataPatch]) -> DSpaceObject:
+    if obj.type == "itemtemplate":
+        return await client.update_item_template(obj, patches)
     return await getattr(client, f"update_{obj.type}_metadata")(obj, patches)
 
 

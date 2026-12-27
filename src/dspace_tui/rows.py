@@ -80,3 +80,20 @@ class FormList(ServerList):
         value = Content.styled(row.value or ("" if problem else "–"), "" if row.value else "$foreground 40%")
         value = Content.assemble(value, "  " if row.value and problem else "", problem)
         return Content.assemble(label, "  ", value.truncate(room - width - 2, ellipsis=True))
+
+
+class NameList(FormList):
+    """Names that open something, each with a few words about it."""
+
+    BINDINGS = [Binding("enter", "select", "Open")]
+
+    def line(self, row: Row, room: int, first: bool) -> Content:
+        if row.is_heading:
+            return Content.assemble(
+                "" if first else "\n", (row.label, "bold $text-accent"), "  ", (row.value, "$foreground 60%")
+            )
+        if not row.label:
+            return Content.styled(row.value, "$foreground 60%")
+        value = Content.styled(row.value, "$foreground 60%").truncate(room // 2, ellipsis=True)
+        label = Content.styled(row.label, "bold").truncate(room - value.cell_length - 2, ellipsis=True, pad=True)
+        return Content.assemble(label, "  ", value)

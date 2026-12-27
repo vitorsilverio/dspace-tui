@@ -22,6 +22,7 @@ from textual.widgets.option_list import Option
 from dspace_tui import notify
 from dspace_tui import objects
 from dspace_tui import system
+from dspace_tui.checkup import CONFIGURATION
 from dspace_tui.checkup import Checkups
 from dspace_tui.connection import ServerProblem
 from dspace_tui.connection import every
@@ -30,6 +31,8 @@ from dspace_tui.connection import together
 from dspace_tui.dialogs import Box
 from dspace_tui.dialogs import Form
 from dspace_tui.dialogs import Question
+from dspace_tui.entities import NEWEST
+from dspace_tui.item import ItemScreen
 from dspace_tui.manage import attempt
 from dspace_tui.people import GroupScreen
 from dspace_tui.people import PersonScreen
@@ -289,6 +292,43 @@ class Formats(Section):
         await client.delete_bitstream_format(obj)
 
 
+class Hidden(Section):
+    """The items that readers don't find. The usual searches don't have them, not even for an administrator."""
+
+    name = "Withdrawn or hidden"
+    group = "content"
+    one = "item"
+    hint = "Type words from the item"
+    lost = "The item and its files are gone, and nobody can bring them back."
+    creates = False
+
+    async def find(self, client: AsyncDSpaceClient, text: str, page: int, size: int) -> tuple[list[Record], int]:
+        words = "withdrawn:true OR discoverable:false"
+        found = await client.search(
+            query=f"({words}) AND ({text})" if text else words,
+            configuration=CONFIGURATION,
+            dso_type="item",
+            sort=NEWEST,
+            page=page,
+            size=size,
+        )
+        return [
+            Record(
+                hit.object,
+                objects.title(hit.object),
+                "; ".join(objects.authors(hit.object)) or objects.about(hit.object),
+                "withdrawn" if hit.object.withdrawn else "not in the searches",
+            )
+            for hit in found.hits
+        ], found.page.totalElements
+
+    def screen(self, record: Record, tab: str) -> ServerScreen:
+        return ItemScreen(record.obj, tab)
+
+    async def delete(self, client: AsyncDSpaceClient, obj: DSpaceObject) -> None:
+        await client.delete_item(obj)
+
+
 SECTIONS: list[Section] = [
     People(),
     Groups(),
@@ -297,6 +337,7 @@ SECTIONS: list[Section] = [
     Formats(),
     Waiting(),
     Checkups(),
+    Hidden(),
     system.Processes(),
     system.Parts(),
     system.Alerts(),
