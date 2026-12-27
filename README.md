@@ -59,8 +59,8 @@ app asks for one and shows the servers that you used before.
 - **People and groups:** press `5` for the users, the groups and who is in them, the metadata fields and schemas, and the file
   formats. In the tree, choose who administers, submits to and reviews each collection.
 - **System:** in the same tab, run the scripts of the server and follow what they write, see the health of each part, show an
-  alert to everyone, write the texts of the site and the agreement of its users, and read the audit log and the reports. Export and import metadata and items, and run curation tasks, from
-  the menu of a collection or an item.
+  alert to everyone, write the texts of the site and the agreement of its users, and read the audit log and the reports. Export
+  and import metadata and items, and run curation tasks, from the menu of a collection or an item.
 - **Other systems:** accept or reject what OpenAIRE and others say that is missing in the items, start submissions from
   publications that they found, exchange messages with review services through COAR Notify, copy items from another repository
   through OAI-PMH, and choose what goes from your researcher profile to ORCID.
