@@ -11,6 +11,13 @@ web server in front of it. When the API has no way, say so to the user, and offe
 It is for administrators to control their DSpaces **without dspace-angular running**. Whatever sends them to the web interface
 is something that is still missing here. Logging in at the site of a provider, such as OpenID Connect or ORCID, is the exception.
 
+## Rule number two
+**Everything that dspace-angular can do has a place here.** `.github/dspace-angular.toml` has the whole list: what is here and
+where, what is still to come and in which version, and what stays out and why. Only what needs a link of an email, or makes no
+sense in a terminal, stays out, and the maintainer decides that. Each week a workflow looks for what is new in dspace-angular
+and opens an issue. When you add or finish something, change the list and write `docs/compared.md` again. The skill
+`update-angular` says how. Rule number one comes first: only through the API.
+
 ## What it is, and what it is not
 - **For any DSpace.** Nothing may depend on how one repository is set up. Ask the server what it has, such as its search
   filters, login methods and entity types, and leave out what it doesn't have.
@@ -160,3 +167,4 @@ release by itself. These are the only releases that the maintainer doesn't make.
 Step-by-step instructions for agents are in `.claude/skills`:
 - `add-screen`: add a screen or a new part of the app.
 - `update-dspace-client`: use a new version of the library.
+- `update-angular`: follow what is new in the web interface, and keep the list of what is here.
