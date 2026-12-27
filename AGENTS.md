@@ -90,7 +90,10 @@ and opens an issue. When you add or finish something, change the list and write 
 - `src/dspace_tui/session.py` and `account.py`: who is logged in and what they may do, and the screens to log in and out. A
   login is a new client, and `session_changed` tells every screen to load again. When an administrator acts as someone else,
   `answer` in `app.py` asks everything in the name of that person, and `myself` keeps who is really there.
-- `src/dspace_tui/settings.py`: what is kept on the disk.
+- `src/dspace_tui/settings.py`: what is kept on the disk. People copy this file and change it by hand, so it is read with care, and
+  what an old version wrote has to work in the next ones. Every change starts from what is in the file, through `change`.
+- `src/dspace_tui/bookmarks.py`: the kinds of bookmarks, and how to open each one. `bookmark` of a `ServerScreen` says what leads
+  back to it. A new screen with a search needs one.
 - `src/dspace_tui/widgets.py`: what the screens share. `ServerScreen` is the base of the screens that show a server, and its
   `fill` asks the server for the content of a widget, with the loading sign and the error.
 - `src/dspace_tui/dialogs.py`: the windows on top of a screen. `Editor` stays open until the server accepted what was

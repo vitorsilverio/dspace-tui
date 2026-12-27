@@ -34,6 +34,8 @@ app asks for one and shows the servers that you used before.
   Press `g` to go to a handle, a DOI or a uuid. Administrators export what they find, and change who opens the files of many
   items at once.
 - **Browse:** press `b` for the authors, subjects, titles, dates and the other lists of the repository, from A to Z.
+- **Bookmarks:** press `*` to keep an item, a collection or a search with its filters, and `B` to come back to it. Each server
+  has its own, and a name that you can choose.
 - **Communities:** the whole tree, with the recent submissions of each community and collection. Press `f` to search inside
   one.
 - **Your account:** press `l` to log in with a password, LDAP, or in the browser through Shibboleth, OpenID Connect, ORCID or
@@ -81,6 +83,7 @@ app asks for one and shows the servers that you used before.
 | `1` `2` `3` `4` `5` | Home, search, communities, My DSpace and the administration |
 | `/` | Type a search |
 | `enter` | Open what is under the cursor |
+| `*` `B` | Bookmark what is on the screen, and see your bookmarks |
 | `n` `p` | Next and previous page |
 | `tab` | Go to the next box |
 | `escape` | Go back |
@@ -117,18 +120,19 @@ The footer shows the other keys of each screen, and the mouse works too.
 | 0.14.0 | Acting as someone else, browsing from A to Z, connecting a profile with ORCID, and the submission fields that were missing |
 | 0.15.0 | The rest of the administration: texts of the site, who sees each value, supervision of submissions, access to many items and exports of searches |
 | 0.16.0 | What readers have: their own account, emails about what is new, and copies of closed files. Items open in the form of a submission |
-| 1.0.0 | Everything that the web interface does that makes sense in a terminal, checked screen by screen without it |
+| 1.0.0 | Bookmarks, and names for the servers. Everything that the web interface does that makes sense in a terminal, checked screen by screen without it |
 
 [This page](https://vitorsilverio.github.io/dspace-tui/compared/) compares the app with the web interface, part by part.
 
 The [milestones](https://github.com/vitorsilverio/dspace-tui/milestones) show what is done.
 
-From 1.0.0 to 2.0.0, the keys above keep doing the same, and the servers, the theme and the undo files that a version keeps
+From 1.0.0 to 2.0.0, the keys above keep doing the same, and the servers, bookmarks, theme and undo files that a version keeps
 still work in the next ones. A new version of DSpace can bring new screens and new keys.
 
 ## What it keeps
-The addresses of the servers that you used and the theme, in a small file in your settings folder. The app never writes a
-password or a login token to the disk, so you log in again each time that you open it.
+The servers that you used, your bookmarks and the theme, in a
+[small file](https://vitorsilverio.github.io/dspace-tui/explore/#bookmarks) in your settings folder, which you can copy to
+another computer. The app never writes a password or a login token to the disk, so you log in again each time that you open it.
 
 When you correct the metadata of many items or join repeated ones, what they had goes to a file in the data folder of your user,
 so that you can undo it later. The items that you said that are not the same are in another file there.

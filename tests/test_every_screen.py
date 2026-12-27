@@ -185,6 +185,12 @@ async def test_an_administrator(terminal, ordinary):
     assert len(seen) > 90
 
 
+async def test_without_a_login(terminal, ordinary):
+    async with terminal(SERVER) as here:
+        seen = await visit(here, ordinary)
+    assert not any(name.startswith(("AdminScreen", "MyDSpaceScreen")) for name in seen)
+
+
 async def test_someone_else(terminal, ordinary):
     async with terminal(SERVER) as here:
         await log_in(here, "olga@example.org", PASSWORD)

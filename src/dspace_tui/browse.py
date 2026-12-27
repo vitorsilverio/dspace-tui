@@ -82,6 +82,7 @@ class BrowseScreen(ServerScreen):
         Binding("b", "other", "Another list"),
         Binding("s", "turn_around", "Reverse"),
         Binding("f", "find", "Starts with"),
+        Binding("asterisk", "app.bookmark", "Bookmark", key_display="*"),
         *QUIET,
         Binding("escape", "back", "Back"),
     ]

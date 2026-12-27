@@ -85,6 +85,7 @@ class CommunitiesScreen(ServerScreen):
         Binding("e", "manage", "Manage"),
         Binding("t", "statistics", "Statistics"),
         Binding("o", "browser", "Browser"),
+        Binding("asterisk", "app.bookmark", "Bookmark", key_display="*"),
         # They work here too, but the footer has no room for them
         Binding("r", "reload", "Reload", show=False),
         Binding("l", "app.account", "Account", show=False),

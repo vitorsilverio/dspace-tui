@@ -59,7 +59,7 @@ class ServerScreen(Screen[None]):
         Binding("4", "app.go('mine')", "My DSpace", show=False),
         Binding("5", "app.go('admin')", "Administration", show=False),
         Binding("g", "app.open_by", "Go to", show=False),
-        Binding("asterisk", "app.bookmark", "Bookmark", show=False),
+        Binding("asterisk", "app.bookmark", "Bookmark", show=False, key_display="*"),
         Binding("B", "app.bookmarks", "Bookmarks", show=False),
         Binding("slash", "app.find", "Search"),
         Binding("r", "reload", "Reload"),

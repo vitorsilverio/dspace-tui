@@ -10,9 +10,11 @@ The footer shows the main keys of each screen. The mouse works too.
 | `5` | Administration, when you may |
 | `/` | Type a search |
 | `g` | Go to a handle, a DOI or a uuid |
+| `*` | Bookmark the item, the community, the collection, the search or the list that is on the screen |
+| `B` | Your bookmarks in this repository |
 | `l` | Log in, or see and change your account and your researcher profile, act as someone else, and log out |
 | `ctrl+b` | Go back to be you, after acting as someone else |
-| `c` | Change the repository |
+| `c` | Change the repository. In the list, `e` gives one another name and `del` takes it out |
 | `r` | Ask the server again |
 | `tab` `shift+tab` | Go to the next or previous box |
 | `up` `down` or `k` `j` | Move in a list |

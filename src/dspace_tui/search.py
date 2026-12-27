@@ -106,6 +106,7 @@ class SearchScreen(ServerScreen):
         Binding("b", "browse", "Browse"),
         Binding("x", "clear", "Clear"),
         Binding("e", "manage", "Manage"),
+        Binding("asterisk", "app.bookmark", "Bookmark", key_display="*"),
         Binding("escape", "results", "Results", show=False),
         *QUIET,
     ]

@@ -142,6 +142,7 @@ class ItemScreen(ServerScreen):
         Binding("t", "statistics", "Statistics"),
         Binding("o", "browser", "Browser"),
         Binding("y", "copy", "Copy link"),
+        Binding("asterisk", "app.bookmark", "Bookmark", key_display="*"),
         *QUIET,
     ]
 
