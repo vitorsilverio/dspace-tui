@@ -1,0 +1,522 @@
+# What dspace-angular, the web interface of DSpace, can do, and where this app does the same. The rule is that everything
+# there has a place here, except what needs a link of an email or makes no sense in a terminal, which has a reason.
+#
+# scripts/check_angular.py compares it with the newest dspace-angular each week, and writes docs/compared.md. "signs" is what
+# it finds there about each function: pages, entries of menus, permissions, steps of a submission and folders.
+# The skill update-angular says what to do when something changes.
+
+branch = "dspace-10_x"
+commit = "3347e5798214c21b1a06232c521fc3493665a2e5"
+
+# Exploring
+
+[[function]]
+name = "Home page, with the recent submissions"
+where = "Home"
+signs = ["page /home", "folder home-page", "page /"]
+
+[[function]]
+name = "Search, with filters and sorting"
+where = "Search"
+signs = [
+    "page /search", "page /search/:configuration", "folder search-page", "folder shared/search", "folder search-navbar",
+    "folder shared/search/search-filters", "folder shared/search/search-labels", "folder shared/search/search-results",
+    "folder shared/search/search-settings", "folder shared/search/search-sidebar",
+    "folder shared/search/search-switch-configuration", "folder shared/search-form", "page /collections/:id/search", "page /communities/:id/search",
+]
+
+[[function]]
+name = "Search for a value in a field, such as a title that starts with a word"
+version = "0.15.0"
+signs = ["folder shared/search/advanced-search"]
+
+[[function]]
+name = "Search that also finds communities and collections"
+version = "0.15.0"
+signs = ["folder shared/object-collection"]
+
+[[function]]
+name = "Browse everything by author, subject, title, date and the other indexes"
+version = "0.14.0"
+signs = [
+    "page /browse", "page /browse/:id", "page /collections/:id/browse/:id", "page /communities/:id/browse/:id",
+    "menu browse.menu.ts", "menu browse_global", "menu browse_global_by_*", "folder browse-by", "folder shared/browse-by",
+    "folder shared/starts-with",
+]
+
+[[function]]
+name = "Communities and collections, as a tree and each on its page"
+where = "Communities"
+signs = [
+    "page /community-list", "page /communities", "page /communities/:id", "page /communities/:id/subcoms-cols",
+    "page /collections", "page /collections/:id", "menu community-list.menu.ts",
+    "menu browse_global_communities_and_collections", "folder community-list-page", "folder community-page",
+    "folder collection-page", "folder shared/comcol",
+]
+
+[[function]]
+name = "The page of an item, with its files, versions, related items and state"
+where = "Enter, on any item"
+signs = [
+    "page /items", "page /items/:id", "page /items/:id/full", "page /items/version/:id", "page /entities/:entity-type",
+    "folder item-page", "folder item-page/alerts", "folder item-page/field-components", "folder item-page/full",
+    "folder item-page/simple", "folder item-page/simple/abstract-incremental-list",
+    "folder item-page/simple/field-components", "folder item-page/simple/item-types",
+    "folder item-page/simple/metadata-representation-list", "folder item-page/simple/notify-requests-status",
+    "folder item-page/simple/qa-event-notification", "folder item-page/simple/related-*", "folder item-page/version-page",
+    "folder thumbnail", "folder shared/metadata-link-view", "folder shared/metadata-representation",
+    "folder shared/entity-icon", "folder entity-groups", "folder shared/orcid-badge-and-tooltip",
+]
+
+[[function]]
+name = "Open something by its handle, DOI or uuid"
+version = "0.15.0"
+signs = ["page /handle", "page /id", "folder lookup-by-id"]
+
+[[function]]
+name = "Download a file"
+where = "d, on an item"
+signs = [
+    "page /bitstreams", "page /bitstream", "page /bitstream/:id/download",
+    "permission canDownload", "folder bitstream-page", "folder shared/file-download-link", "folder shared/bitstream-attachment",
+]
+
+[[function]]
+name = "Ask for a copy of a file that is closed"
+version = "0.16.0"
+signs = [
+    "page /items/:id/request-a-copy", "permission canRequestACopy", "folder item-page/bitstreams",
+    "folder item-page/bitstreams/request-a-copy",
+]
+
+[[function]]
+name = "Visits and downloads of the site, a community, a collection or an item"
+where = "t"
+signs = [
+    "page /statistics", "page /statistics/*", "menu statistics", "menu statistics.menu.ts", "permission canViewUsageStatistics",
+    "folder statistics-page", "folder statistics",
+]
+
+[[function]]
+name = "The alert for everyone, at the top"
+where = "Home"
+signs = ["folder system-wide-alert"]
+
+# The account
+
+[[function]]
+name = "Log in and out, with a password, LDAP, Shibboleth, OpenID Connect, ORCID or SAML"
+where = "l"
+signs = [
+    "page /login", "page /logout", "folder login-page", "folder logout-page", "folder shared/log-in", "folder shared/log-out",
+    "folder shared/auth-nav-menu",
+]
+
+[[function]]
+name = "Act as someone else"
+version = "0.14.0"
+signs = ["permission loginOnBehalfOf", "folder shared/impersonate-navbar"]
+
+[[function]]
+name = "Change your name, phone, language and password"
+version = "0.16.0"
+signs = [
+    "page /profile", "permission canChangePassword", "folder profile-page", "folder profile-page/profile-page-metadata-form",
+    "folder profile-page/profile-page-security-form",
+]
+
+[[function]]
+name = "Your researcher profile, with what goes to ORCID"
+where = "l > Your researcher profile"
+signs = [
+    "permission canClaimItem", "menu item-claim.menu.ts", "menu item.page.claim.button", "folder profile-page/profile-claim*",
+    "folder profile-page/profile-page-researcher-form",
+]
+
+[[function]]
+name = "Connect your profile with ORCID"
+version = "0.14.0"
+signs = [
+    "page /items/:id/orcid", "permission canSynchronizeWithORCID", "menu item-orcid.menu.ts", "menu item.page.orcid.tooltip",
+    "operation unlinkOrcid", "folder item-page/orcid-page",
+]
+
+[[function]]
+name = "Emails about what is new in a community or a collection"
+version = "0.16.0"
+signs = [
+    "page /subscriptions", "menu comcol-subscribe.menu.ts", "permission canSubscribeDso", "folder subscriptions-page",
+    "folder shared/subscriptions",
+]
+
+[[function]]
+name = "Send a message to who takes care of the repository"
+version = "0.16.0"
+signs = ["page /info/feedback", "permission canSendFeedback", "folder info/feedback"]
+
+[[function]]
+name = "Read the privacy statement and the user agreement, and accept it"
+version = "0.16.0"
+signs = [
+    "page /info", "page /info/privacy", "page /info/end-user-agreement", "folder info", "folder info/privacy",
+    "folder info/end-user-agreement",
+]
+
+# Submissions
+
+[[function]]
+name = "Your submissions and reviews"
+where = "My DSpace"
+signs = ["page /mydspace", "folder my-dspace-page", "folder shared/collection-dropdown", "folder shared/entity-dropdown"]
+
+[[function]]
+name = "Start, fill in, send and delete a submission"
+where = "My DSpace"
+signs = [
+    "page /submit", "page /workspaceitems", "page /workspaceitems/*", "permission canSubmit", "menu new", "menu new_item",
+    "menu new.menu.ts", "step submission-form", "step upload", "step license", "step cclicense", "step accessCondition",
+    "step relationships", "step identifiers", "step duplicates", "step coarnotify", "folder submission", "folder submit-page",
+    "folder workspaceitems-edit-page", "folder shared/form", "folder shared/upload", "folder shared/object-detail",
+]
+
+[[function]]
+name = "Fields of a submission with other fields inside"
+version = "0.14.0"
+signs = ["folder shared/ds-select"]
+
+[[function]]
+name = "Move a submission to another collection"
+version = "0.15.0"
+signs = ["step collection"]
+
+[[function]]
+name = "Choose the address of an item, and see the policy of a journal, in a submission"
+version = "0.16.0"
+signs = ["step custom-url", "step opfPolicy", "folder item-page/simple/custom-url-conflict-error"]
+
+[[function]]
+name = "Start a submission from another service"
+where = "i, in My DSpace"
+signs = ["page /import-external", "folder import-external-page"]
+
+[[function]]
+name = "Take, approve, reject, rate, edit and give back a review"
+where = "My DSpace"
+signs = [
+    "page /workflowitems", "page /workflowitems/*", "folder workflowitems-edit-page", "folder shared/mydspace-actions",
+    "folder shared/mydspace-actions/claimed-task/*",
+]
+
+[[function]]
+name = "The submissions and reviews of everyone"
+where = "Administration > Waiting submissions"
+signs = [
+    "page /admin/workflow", "menu workflow", "menu workflow.menu.ts", "folder admin/admin-workflow-page",
+]
+
+[[function]]
+name = "Let a group follow or change the submission of someone"
+version = "0.15.0"
+signs = ["folder admin/admin-workflow-page/admin-workflow-search-results/actions/workspace-item/supervision-order-*"]
+
+# Managing the content
+
+[[function]]
+name = "Create, edit and delete communities and collections, with their logos"
+where = "e, or a in the tree"
+signs = [
+    "page /communities/create", "page /communities/:id/delete", "page /communities/:id/edit",
+    "page /communities/:id/edit/metadata", "page /collections/create", "page /collections/:id/delete",
+    "page /collections/:id/edit", "page /collections/:id/edit/metadata", "menu edit", "menu edit.menu.ts",
+    "menu new_community", "menu new_collection", "menu edit_community", "menu edit_collection", "menu dso-edit.menu.ts",
+    "permission isCommunityAdmin", "permission isCollectionAdmin", "folder shared/dso-selector",
+]
+
+[[function]]
+name = "The roles of a community or a collection"
+where = "e > Who does what"
+signs = ["page /communities/:id/edit/roles", "page /collections/:id/edit/roles"]
+
+[[function]]
+name = "What new items of a collection start with"
+where = "e, on a collection"
+signs = ["page /collections/:id/itemtemplate"]
+
+[[function]]
+name = "Copy the items of another repository to a collection"
+where = "e, on a collection"
+signs = ["page /collections/:id/edit/source"]
+
+[[function]]
+name = "Show an item in other collections"
+where = "e, on the item or the collection"
+signs = [
+    "page /collections/:id/edit/mapper", "page /items/:id/edit/mapper", "permission canManageMappings",
+    "operation mappedCollections", "folder item-page/edit-item-page/item-collection-mapper", "folder shared/object-select",
+]
+
+[[function]]
+name = "Edit the metadata of an item"
+where = "e, on the item"
+signs = [
+    "page /items/:id/edit", "page /items/:id/edit/metadata", "menu edit_item", "permission canEditMetadata",
+    "permission canEditItem", "folder dso-shared", "folder item-page/edit-item-page",
+]
+
+[[function]]
+name = "Who can see each value of the metadata"
+version = "0.15.0"
+signs = ["folder item-page/edit-item-page/edit-metadata-security"]
+
+[[function]]
+name = "Edit an item with the form of a submission"
+version = "0.16.0"
+signs = [
+    "page /edit-items", "page /edit-items/:id", "menu edit-item-details.menu.ts", "menu ${editMode.name}", "folder edit-item",
+]
+
+[[function]]
+name = "The files of an item: add, describe, order, move and delete"
+where = "e, on the item"
+signs = [
+    "page /items/:id/edit/bitstreams", "page /items/:id/bitstreams/new", "page /bitstream/:id/edit",
+    "permission canManageBitstreamBundles", "folder item-page/bitstreams/upload",
+    "folder item-page/edit-item-page/item-bitstreams",
+]
+
+[[function]]
+name = "Put a new file in the place of another"
+version = "0.15.0"
+signs = ["page /bitstream/:id/replace", "permission canReplaceBitstream*"]
+
+[[function]]
+name = "Permissions of each thing"
+where = "e"
+signs = [
+    "page /*/authorizations", "page /*/authorizations/*", "permission canManagePolicies", "operation authorizations",
+    "folder item-page/edit-item-page/item-authorizations", "folder shared/resource-policies",
+    "folder shared/eperson-group-list",
+]
+
+[[function]]
+name = "Who can open the files of an item, or of a whole collection or community"
+where = "e"
+signs = ["page /*/edit/access-control", "folder item-page/edit-item-page/item-access-control", "folder shared/access-control-form-container"]
+
+[[function]]
+name = "The same for the items that you mark in a search"
+version = "0.15.0"
+signs = ["page /access-control/bulk-access", "menu access_control_bulk", "folder access-control/bulk-access"]
+
+[[function]]
+name = "Relate an item to people, projects and others"
+where = "e, on the item"
+signs = [
+    "page /items/:id/edit/relationships", "permission canManageRelationships",
+    "folder item-page/edit-item-page/item-relationships",
+]
+
+[[function]]
+name = "The versions of an item"
+where = "v, on the item"
+signs = [
+    "page /items/:id/edit/versionhistory", "menu item-versioning.menu.ts", "permission canManageVersions",
+    "permission can*Version", "folder item-page/versions", "folder item-page/edit-item-page/item-version-history",
+    "folder shared/dso-page/dso-versioning-modal-service",
+]
+
+[[function]]
+name = "Withdraw, reinstate, hide, show, move and delete an item, and give it a DOI"
+where = "e, on the item"
+signs = [
+    "page /items/:id/edit/*", "permission withdrawItem", "permission reinstateItem", "permission canMakePrivate",
+    "permission canMove", "permission canDelete", "permission canRegisterDOI", "operation withdraw", "operation reinstate",
+    "operation private", "operation public", "operation move", "operation delete", "operation register-doi",
+    "folder item-page/edit-item-page/item-*", "folder item-page/edit-item-page/*-item-*",
+]
+
+[[function]]
+name = "Keep what related items show of an item that you delete"
+version = "0.15.0"
+signs = ["folder item-page/edit-item-page/virtual-metadata"]
+
+[[function]]
+name = "Ask an administrator to withdraw or reinstate an item"
+where = "e, on the item"
+signs = [
+    "menu withdrawn-reinstate-item.menu.ts", "menu item.page.withdrawn", "menu item.page.reinstate",
+    "folder shared/correction-suggestion", "folder shared/dso-page/dso-withdrawn-reinstate-service",
+]
+
+# Administration
+
+[[function]]
+name = "People and groups"
+where = "Administration > People, Groups"
+signs = [
+    "page /access-control", "page /access-control/epeople", "page /access-control/epeople/*", "page /access-control/groups",
+    "page /access-control/groups/*", "menu access-control.menu.ts", "menu access_control", "menu access_control_people",
+    "menu access_control_groups", "permission administratorOf", "permission canManageGroup*", "folder access-control",
+    "folder access-control/epeople-registry", "folder access-control/group-registry",
+]
+
+[[function]]
+name = "Metadata fields and schemas, and file formats"
+where = "Administration > Metadata fields, Metadata schemas, File formats"
+signs = ["page /admin/registries", "page /admin/registries/*", "menu registries*", "folder admin/admin-registries"]
+
+[[function]]
+name = "Every item, also the withdrawn and the hidden ones"
+where = "Search, and Administration > Withdrawn or hidden"
+signs = ["page /admin/search", "menu admin_search", "menu admin-search.menu.ts", "folder admin/admin-search-page"]
+
+[[function]]
+name = "Import and export metadata and items"
+where = "e, and Administration > Processes"
+signs = [
+    "page /admin/metadata-import", "page /admin/batch-import", "menu import*", "menu export*",
+    "folder admin/admin-import-*",
+]
+
+[[function]]
+name = "Export what a search finds to a spreadsheet"
+version = "0.15.0"
+signs = ["folder shared/search/search-export-csv"]
+
+[[function]]
+name = "Curation tasks"
+where = "e, and Administration > Processes"
+signs = [
+    "page /admin/curation-tasks", "page /*/edit/curate", "menu curation*", "folder admin/admin-curation-tasks",
+    "folder curation-form", "folder item-page/edit-item-page/item-curate",
+]
+
+[[function]]
+name = "Processes"
+where = "Administration > Processes"
+signs = ["page /processes", "page /processes/*", "menu processes*", "menu new_process", "folder process-page"]
+
+[[function]]
+name = "Health of the server"
+where = "Administration > Health"
+signs = ["page /health", "menu health*", "folder health-page"]
+
+[[function]]
+name = "Write the alert for everyone"
+where = "Administration > Alert for everyone"
+signs = ["page /admin/system-wide-alert", "menu system-wide-alert*"]
+
+[[function]]
+name = "What was done to the content, and by whom"
+where = "Administration > Audit"
+signs = [
+    "page /auditlogs", "page /*/auditlogs", "menu audit*", "menu context-menu.actions.audit-item.btn", "folder audit-page",
+]
+
+[[function]]
+name = "Reports of collections and items"
+where = "Administration > Reports"
+signs = ["page /admin/reports", "page /admin/reports/*", "menu reports*", "menu create-report.menu.ts", "folder admin/admin-reports"]
+
+[[function]]
+name = "Edit the texts of the home page and of the other pages"
+version = "0.15.0"
+signs = ["page /admin/edit-cms-metadata", "menu edit-cms-metadata*", "folder admin/admin-edit-cms-metadata"]
+
+[[function]]
+name = "Edit the user agreement, and ask everyone to accept it again"
+version = "0.15.0"
+signs = ["page /admin/edit-user-agreement", "menu edit-user-agreement*", "folder admin/admin-edit-user-agreement"]
+
+# Other systems
+
+[[function]]
+name = "Quality assurance, and publications that may be of a researcher"
+where = "Administration > Quality assurance, Suggested publications"
+signs = [
+    "page /admin/notifications", "page /admin/notifications/*", "page /notifications", "page /notifications/*",
+    "page /suggestions", "page /suggestions/*", "menu notifications*", "menu quality-assurance", "permission canSeeQA",
+    "folder admin/admin-notifications", "folder notifications", "folder quality-assurance-notifications-pages",
+    "folder suggestions-page",
+]
+
+[[function]]
+name = "Services and messages of COAR Notify"
+where = "Administration > Notify services, Notify messages"
+signs = [
+    "page /admin/ldn/services", "page /admin/notify-dashboard", "page /admin/notify-dashboard/*",
+    "menu coar*", "menu services*", "menu notify_dashboard", "permission coarNotifyEnabled", "folder admin/admin-ldn-services",
+    "folder admin/admin-notify-dashboard",
+]
+
+# What has no place in a terminal
+
+[[function]]
+name = "Pages that open from a link in an email: a new account, a new password, and answers to who asked for a copy"
+reason = "The app can't answer links. They open the web interface. Administrators create people, and send them the email for a new password, in Administration > People."
+signs = [
+    "page /register", "page /register/*", "page /forgot", "page /forgot/*", "page /request-a-copy", "page /request-a-copy/*",
+    "page /items/:id/access-by-token", "page /external-login/*", "page /review-account/*", "page /email-confirmation",
+    "permission epersonRegistration", "permission epersonForgotPassword", "folder register-page", "folder register-email-form",
+    "folder forgot-password", "folder request-copy", "folder external-log*", "folder shared/external-log-in-complete",
+    "folder item-page/simple/access-by-token-notification",
+]
+
+[[function]]
+name = "A map of where the items are about"
+reason = "A terminal has no maps. The coordinates are in the metadata of each item."
+signs = ["page /browse/map", "menu browse_global_geospatial_map", "folder shared/geospatial-map", "folder shared/object-geospatial-map"]
+
+[[function]]
+name = "Video, sound and zoom into images"
+reason = "A terminal shows only the thumbnail. The file can be downloaded, and o opens the page in the browser."
+signs = ["folder item-page/media-viewer", "folder item-page/mirador-viewer"]
+
+[[function]]
+name = "Buttons to share in social networks, and feeds for news readers"
+reason = "They are for a browser. y copies the address of an item."
+signs = ["folder social", "folder shared/rss-feed"]
+
+[[function]]
+name = "Other languages"
+reason = "The app is only in English."
+signs = ["folder shared/lang-switch", "folder shared/translate"]
+
+[[function]]
+name = "Settings for who uses a screen reader, and the warning before a login runs out"
+reason = "They change how the web pages behave. A terminal is text already, and the app renews the login by itself."
+signs = [
+    "page /info/accessibility", "folder info/accessibility-settings", "folder accessibility", "folder shared/idle-modal",
+    "folder shared/live-region", "folder shared/context-help-wrapper",
+]
+
+[[function]]
+name = "A page about COAR Notify for other systems"
+reason = "It has nothing about this repository but the address of its inbox."
+signs = ["page /info/coar-notify-support", "folder info/notify-info"]
+
+[[function]]
+name = "Old addresses and pages of errors"
+reason = "There are no addresses here."
+signs = [
+    "page /[*][*]", "page /403", "page /500", "page /error", "page /reload/:rnd", "page /bitstream/:prefix/*",
+    "page /bitstream/handle/*",
+    "folder forbidden", "folder page-*", "folder pagenotfound", "folder item-page/simple/link-resolver",
+]
+
+[[function]]
+name = "Parts that the pages are made of"
+reason = "There is nothing to do in them."
+signs = [
+    "page /admin", "menu dso.menu.ts", "menu dso-option.menu.ts", "menu route-context.menu.ts", "folder admin",
+    "folder admin/admin-sidebar", "folder breadcrumbs", "folder core", "folder footer", "folder header*", "folder navbar",
+    "folder notification-system", "folder root", "folder shared", "folder utils", "folder shared/abstract-component-loader",
+    "folder shared/alert", "folder shared/animations", "folder shared/confirmation-modal", "folder shared/dso-page",
+    "folder shared/dso-page/dso-edit-menu", "folder shared/error", "folder shared/google-recaptcha",
+    "folder shared/input-suggestions", "folder shared/interfaces", "folder shared/loading", "folder shared/markdown-viewer",
+    "folder shared/menu", "folder shared/metadata-field-wrapper", "folder shared/notification-box", "folder shared/object-grid",
+    "folder shared/object-list", "folder shared/object-table", "folder shared/page-size-selector", "folder shared/pagination",
+    "folder shared/responsive-table-sizes", "folder shared/results-back-button", "folder shared/roles",
+    "folder shared/sass-helper", "folder shared/sidebar", "folder shared/theme-support", "folder shared/trackable",
+    "folder shared/truncatable", "folder shared/utils", "folder shared/view-mode-switch",
+]
