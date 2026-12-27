@@ -126,9 +126,6 @@ The footer shows the other keys of each screen, and the mouse works too.
 
 The [milestones](https://github.com/vitorsilverio/dspace-tui/milestones) show what is done.
 
-From 1.0.0 to 2.0.0, the keys above keep doing the same, and the servers, bookmarks, theme and undo files that a version keeps
-still work in the next ones. A new version of DSpace can bring new screens and new keys.
-
 ## What it keeps
 The servers that you used, your bookmarks and the theme, in a
 [small file](https://vitorsilverio.github.io/dspace-tui/explore/#bookmarks) in your settings folder, which you can copy to
