@@ -168,6 +168,14 @@ class DSpaceTui(App[None]):
 
         It stops when the person goes somewhere else, so what changes something goes in ``change`` instead.
         """
+        answer = await self.answer(function, *args, **kwargs)
+        if not self.is_running:
+            # The app is closing. Its widgets go away before the requests are cancelled, so there is nowhere to show it
+            raise asyncio.CancelledError
+        return answer
+
+    async def answer(self, function: Callable[..., Awaitable[T]], *args: Any, **kwargs: Any) -> T:
+        """What a method of dspace-client answers, whatever the person does meanwhile."""
         session = self.session
         self.asking += 1
         try:
@@ -189,7 +197,7 @@ class DSpaceTui(App[None]):
 
     async def change(self, function: Callable[..., Awaitable[T]], *args: Any, **kwargs: Any) -> T:
         """The same for what changes something, which goes on to its end wherever the person goes."""
-        work = asyncio.create_task(self.ask(function, *args, **kwargs))
+        work = asyncio.create_task(self.answer(function, *args, **kwargs))
         # The loop only keeps a weak reference
         self.changes.add(work)
         work.add_done_callback(self.changes.discard)
