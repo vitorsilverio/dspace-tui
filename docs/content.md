@@ -12,6 +12,8 @@ can't change anything there.
 ![The metadata of an item, to edit](metadata.png)
 
 - `enter` edits a value and its language, `a` adds one, and `del` removes one.
+- The values of every language are there, whatever the language of the server is. When the server hides some from you, such as
+  the ones that only administrators see, the app says so and doesn't change that field, because it could change the wrong one.
 - When you add one, type part of the name of the field to choose it from the ones that the repository has.
 - Each change is saved at once. If someone else changed the same value while you were writing, nothing is overwritten, and the
   app tells you.

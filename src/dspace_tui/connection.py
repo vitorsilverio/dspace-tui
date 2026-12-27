@@ -2,6 +2,7 @@
 
 import asyncio
 import io
+import re
 import threading
 from collections.abc import Awaitable
 from collections.abc import Callable
@@ -12,6 +13,7 @@ from operator import attrgetter
 from pathlib import Path
 from typing import Any
 from typing import TypeVar
+from urllib.parse import urlencode
 from urllib.parse import urlsplit
 
 import httpx
@@ -157,8 +159,82 @@ def complete(address: str) -> str:
     return address.removesuffix("/api")
 
 
+class Client(AsyncDSpaceClient):
+    """The client of dspace-client, which sees every value of the metadata before it changes any.
+
+    Since DSpace 10, the server hides values: the ones in other languages, when a field has some in the language of the
+    reader, and the ones with a level of security that is not for the reader. A change says the place of a value among
+    all of them, so with some hidden it would go to the wrong one.
+    """
+
+    ALL = {"projection": "allLanguages"}
+    # Where the objects with metadata are
+    PLACES = re.compile(r"(?:.*/)?api/(?:core|discover|eperson|submission|versioning|workflow)/")
+    # Whether the server takes the question for every language. The ones before DSpace 10 refuse it, and hide none.
+    # None is when it doesn't say
+    knows_all: bool | None = None
+    # Whether who is logged in administers the site, so that no level of security hides anything
+    sees_all_levels = False
+
+    async def learn(self) -> None:
+        """Find out whether the server has to be asked for every language."""
+        for path in ("api/core/sites", "api/core/communities/search/top"):
+            try:
+                await super()._request("GET", path, params={"size": 1, **self.ALL})
+            except DSpaceApiError as error:
+                if error.dspace_error.status == 400:
+                    self.knows_all = False
+                    return
+            else:
+                self.knows_all = True
+                return
+
+    async def _request(self, method: str, path: str, **options: Any) -> httpx.Response:
+        if self.PLACES.match(path):
+            if method == "PATCH":
+                await self.check_places(path, options.get("json") or [])
+            if self.knows_all and "projection=" not in path:
+                if "?" in path:
+                    # A link to another page. The parameters of a request would take the place of its own
+                    path = f"{path}&{urlencode(self.ALL)}"
+                else:
+                    options["params"] = {**(options.get("params") or {}), **self.ALL}
+        return await super()._request(method, path, **options)
+
+    async def check_places(self, path: str, patches: list[dict[str, Any]]) -> None:
+        """Refuse to change values by their places when some can be hidden."""
+        parts = [str(patch.get(name) or "").split("/") for patch in patches for name in ("path", "from")]
+        # Adding at the end changes no other
+        fields = {part[2] for part in parts if len(part) > 2 and part[1] == "metadata" and part[3:] != ["-"]}
+        if not fields:
+            return
+        if self.knows_all is None:
+            await self.learn()
+        if self.knows_all is None:
+            raise ServerProblem(
+                "The server doesn't say whether it hides values in other languages, so nothing was changed. "
+                "The change could go to the wrong value."
+            )
+        if self.knows_all and not self.sees_all_levels:
+            found = (await self._request("GET", path)).json().get("metadata") or {}
+            for field in fields:
+                places = [value.get("place") for value in found.get(field, [])]
+                if places != list(range(len(places))):
+                    raise ServerProblem(
+                        f"The server hides some values of {field} from you, so nothing was changed. The change could go "
+                        "to the wrong value. An administrator of the site sees all of them."
+                    )
+
+
 async def open_client(address: str) -> AsyncDSpaceClient:
-    return await AsyncDSpaceClient(address, timeout=TIMEOUT).connect()
+    client = await Client(address, timeout=TIMEOUT).connect()
+    try:
+        await client.learn()
+    except BaseException:
+        # Nobody gets the client, so nobody else can close it
+        await client.close()
+        raise
+    return client
 
 
 async def connect(address: str) -> tuple[AsyncDSpaceClient, str]:

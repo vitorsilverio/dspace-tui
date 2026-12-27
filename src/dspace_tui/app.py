@@ -240,6 +240,7 @@ class DSpaceTui(App[None]):
 
     async def change_session(self, client: AsyncDSpaceClient, session: Session | None) -> None:
         old, self.client, self.session = self.client, client, session
+        client.sees_all_levels = session is not None and "administratorOf" in session.may
         self.checkup = None
         self.session_changed.publish(session)
         await old.close()
