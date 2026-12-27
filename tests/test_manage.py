@@ -140,6 +140,30 @@ async def test_what_comes_from_a_related_item_stays(server, terminal, managed, i
         assert "Language" not in here.text
 
 
+async def test_who_sees_a_value(server, terminal, managed, item):
+    settings = {"metadataSecurityDefault": [], "metadataCustomSecurity": {"local.subject": [0, 1]}}
+    server.replies["/server/api/core/securitysettings/none"] = (200, settings)
+    async with terminal(server.url) as here:
+        await open_item(here)
+        await choose(here, "Edit the metadata")
+        assert "Who sees it" not in here.text
+        await here.press("a")
+        here.app.screen.query_one("#field").value = "local.subject"
+        here.app.screen.query_one("TextArea").text = "Only for us"
+        await here.press("ctrl+s")
+        [value] = item["metadata"]["local.subject"]
+        assert (value["value"], value["securityLevel"]) == ("Only for us", 1)
+        assert "Only for us  · restricted" in here.text
+        await here.press("v")
+        await here.point("OptionList", "Everyone")
+        await here.press("enter")
+        [value] = item["metadata"]["local.subject"]
+        assert (value["value"], value["securityLevel"]) == ("Only for us", 0)
+        assert "restricted" not in here.text
+        await here.point("#form", "dc.title")
+        assert "Who sees it" not in here.text
+
+
 # Files
 
 

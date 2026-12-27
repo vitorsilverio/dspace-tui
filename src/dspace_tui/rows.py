@@ -26,6 +26,8 @@ class Row:
     delete: Callable[[], None] | None = None
     is_heading: bool = False
     mandatory: bool = False
+    # What it is about, for the screens that need to know
+    what: Any = None
 
 
 class FormList(ServerList):

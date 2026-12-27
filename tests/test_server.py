@@ -22,6 +22,7 @@ from dspace_tui.details import NOTHING
 from dspace_tui.files import FilesScreen
 from dspace_tui.logo import change_logo
 from dspace_tui.mapping import MappedItemsScreen
+from dspace_tui.metadata import MetadataScreen
 from dspace_tui.quality import EventsScreen
 from dspace_tui.submission import SubmissionScreen
 from dspace_tui.supervision import SupervisionScreen
@@ -1699,3 +1700,65 @@ async def test_who_opens_the_files_of_the_marked_items(terminal, admin, studies)
     for file in files:
         [policy] = [one for one in admin.get_resource_policies(file).objects if one.action == PolicyAction.READ]
         assert admin.get_policy_group(policy).name == "Administrator"
+
+
+async def test_who_sees_a_value(terminal, admin, studies):
+    needs_dspace_10(admin)
+    names = {"dc.title": "Moon, Ana", "person.familyName": "Moon", "person.givenName": "Ana"}
+    person = admin.create_item({**names, "dspace.entity.type": "Person"}, studies["Person"])
+
+    def level() -> int | None:
+        found = admin._request("GET", f"api/core/items/{person.uuid}").json()["metadata"]["person.email"]
+        return found[0].get("securityLevel")
+
+    async with terminal(SERVER) as here:
+        await log_in(here, "admin@example.org", "admin")
+        await here.app.push_screen(MetadataScreen(person, "communities"))
+        await here.settle()
+        await here.press("a")
+        here.app.screen.query_one("#field").value = "person.email"
+        here.app.screen.query_one("TextArea").text = "ana@example.org"
+        await here.press("ctrl+s")
+        assert "ana@example.org  · restricted" in here.text
+        assert level() == 1
+        await here.press("v")
+        await here.point("OptionList", "Everyone")
+        await here.press("enter")
+        assert "restricted" not in here.text
+        assert level() == 0
+
+
+def needs_dspace_10(client) -> None:
+    if not client.api_info.dspaceVersion.startswith("DSpace 10"):
+        pytest.skip("Only DSpace 10 has it")
+
+
+@pytest.mark.parametrize("submitter", ["admin@example.org", "sue@example.org"])
+async def test_who_sees_the_values_of_a_submission(terminal, admin, studies, deposits, submitter):
+    needs_dspace_10(admin)
+    group = admin.get_collection_role(studies["Person"], EndpointGroup.SUBMITTERS)
+    group = group or admin.create_collection_role(studies["Person"], EndpointGroup.SUBMITTERS)
+    admin.add_group_member(group, admin.find_eperson_by_email("sue@example.org"))
+    with DSpaceClient(SERVER) as client:
+        client.login(submitter, "admin" if submitter.startswith("admin") else "Reader-password-1")
+        submission = client.create_submission(studies["Person"])
+        item = client.get_submission_item(submission)
+
+    def saved() -> list[tuple[str, int]]:
+        found = admin._request("GET", f"api/core/items/{item.uuid}").json()["metadata"].get("person.email", [])
+        return [(value["value"], value.get("securityLevel")) for value in found]
+
+    async with terminal(SERVER) as here:
+        await log_in(here, submitter, "admin" if submitter.startswith("admin") else "Reader-password-1")
+        await here.app.push_screen(SubmissionScreen(submission))
+        await here.settle()
+        await fill_in(here, "Email", "ana@example.org")
+        assert saved() == [("ana@example.org", 1)]
+        # Who wrote it may not see its level any more, and can still change it
+        await fill_in(here, "Email", ".br")
+        assert saved() == [("ana@example.org.br", 1)]
+        await here.point("#form", "Email")
+        await here.press("v")
+        await here.point("OptionList", "Everyone")
+        await here.press("enter")
+        assert saved() == [("ana@example.org.br", 0)]

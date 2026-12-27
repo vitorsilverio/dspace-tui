@@ -15,12 +15,14 @@ from dspace import DSpaceApiError
 from dspace import DSpaceCollection
 from dspace import DSpaceObject
 from dspace import FormField
+from dspace import Metadata
 from dspace import MetadataPatch
 from dspace import PatchOperation
 from dspace import Submission
 from dspace import SubmissionFile
 from dspace import SubmissionForm
 from dspace import SubmissionSection
+from dspace.dspace_objects import MetadataSecurity
 from dspace.dspace_objects import NotifyService
 from dspace.dspace_objects import SubmissionNotifyPattern
 from textual.app import ComposeResult
@@ -51,6 +53,12 @@ from dspace_tui.linked import LinkEditor
 from dspace_tui.linked import link
 from dspace_tui.motion import uploading
 from dspace_tui.relating import RelationsScreen
+from dspace_tui.restricted import choose
+from dspace_tui.restricted import keep_or_restrict
+from dspace_tui.restricted import levels_for
+from dspace_tui.restricted import levels_seen
+from dspace_tui.restricted import restrictions
+from dspace_tui.restricted import with_level
 from dspace_tui.rows import FormList
 from dspace_tui.rows import Row
 from dspace_tui.session import Session
@@ -99,6 +107,7 @@ class SubmissionScreen(ServerScreen):
         Binding("escape", "leave", "Back"),
         Binding("u", "upload", "Add a file"),
         Binding("m", "move", "Move"),
+        Binding("v", "restrict", "Who sees it"),
         Binding("delete,backspace", "delete", "Remove", key_display="del"),
         Binding("ctrl+s", "send", "Send"),
         *QUIET,
@@ -112,6 +121,9 @@ class SubmissionScreen(ServerScreen):
         self.collection: DSpaceCollection | None = None
         self.item: DSpaceObject | None = None
         self.sent_back = ""
+        # Who the server lets choose for each field, and who sees each value now
+        self.settings: MetadataSecurity | None = None
+        self.levels: dict[str, list[int | None]] = {}
         # What can be asked from other services, each with who does it
         self.services: list[tuple[SubmissionNotifyPattern, list[NotifyService]]] = []
         # The answer to each change has the whole submission, so they go one after the other
@@ -173,6 +185,8 @@ class SubmissionScreen(ServerScreen):
                 # A field whose form is not in the settings of the server stays as one that can't be changed here
                 with suppress(DSpaceApiError):
                     forms[grouped.name_of_form(name, field)] = await self.find_form(grouped.name_of_form(name, field))
+        self.settings = await restrictions(client, item)
+        await self.read_levels()
         if any(step.sectionType == "coarnotify" for step in steps):
             self.services = await self.find_services()
         history = objects.values(item, "dc.description.provenance")
@@ -180,6 +194,9 @@ class SubmissionScreen(ServerScreen):
         reason = history[-1].partition("reason: ")[2] if history and "Rejected by" in history[-1] else ""
         reason = re.sub(r" on \d{4}-\d\d-\d\dT\S+ \(GMT\)$", "", reason)
         return submission, steps, forms, collection, reason
+
+    async def read_levels(self) -> None:
+        self.levels = await levels_seen(self.client, self.item) if self.settings else {}
 
     async def get(self, number: int) -> Submission:
         """The submission as it is now."""
@@ -298,6 +315,8 @@ class SubmissionScreen(ServerScreen):
                 count = len((self.item.metadata or {}).get(name, []))
                 text = "" if not count else "1 item" if count == 1 else f"{count:,} items"
             names = [option.metadata for one in (field, *inside) for option in one.selectableMetadata]
+            if text and any(self.levels.get(name, [None])[:1][0] for name in names if content.get(name)):
+                text += "  · restricted"
             problems = [self.problem(f"/sections/{step.id}/{name}") for name in names]
             row = {
                 "label": fields.name(field),
@@ -306,6 +325,9 @@ class SubmissionScreen(ServerScreen):
                 "help": objects.one_line(field.hints),
                 "mandatory": field.mandatory,
             }
+            restricted = [name for name in names if levels_for(self.settings, name)]
+            if can_change and restricted and any(content.get(name) for name in restricted):
+                row["what"] = (step.id, restricted)
             if fields.only_on_the_web(field, values) or (grouped.is_group(field) and not inside):
                 row["help"] = f"{row['help']} {ON_THE_WEB}.".strip()
             elif can_change and mode != "readonly":
@@ -435,6 +457,9 @@ class SubmissionScreen(ServerScreen):
             return row is not None and row.delete is not None
         if action == "upload":
             return any(step.sectionType == "upload" for step in self.steps)
+        if action == "restrict":
+            row = self.query_one("#form", FormList).current if self.is_mounted else None
+            return row is not None and row.what is not None
         return True
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
@@ -465,10 +490,38 @@ class SubmissionScreen(ServerScreen):
 
         choose_collection(self, "Submit to", "", lambda one: self.run_worker(do(one), group="change"))
 
+    def action_restrict(self) -> None:
+        """Choose who sees the values of a field."""
+        step, names = self.query_one("#form", FormList).current.what
+        content = self.submission.sections.get(step) or {}
+        names = [name for name in names if content.get(name)]
+
+        def chosen(level: int) -> None:
+            patches = []
+            for name in names:
+                values = [Metadata(**value) for value in content[name]]
+                patch = MetadataPatch(op=PatchOperation.ADD, path=f"/sections/{step}/{name}", value=values)
+                patches.append(with_level(patch, *[level] * len(values)))
+            self.change(self.client.patch_submission, patches)
+
+        now = next(iter(self.levels.get(names[0], [])), None)
+        choose(self.app, names[0], levels_for(self.settings, names[0]), now, chosen)
+
+    def restricting(self, patches: list[MetadataPatch], content: dict[str, Any]) -> list[MetadataPatch]:
+        """The same changes, with who sees each value in the fields where the server lets choose it."""
+        found = []
+        for patch in patches:
+            name = patch.path.rsplit("/", 1)[1]
+            before = [value["value"] for value in content.get(name) or []]
+            found.append(keep_or_restrict(patch, levels_for(self.settings, name), before, self.levels.get(name, [])))
+        return found
+
     async def save(self, function: Callable[..., Awaitable[Submission]], *args: Any) -> None:
         """Do one change, after the ones before it."""
         async with self.saving:
             self.submission = await self.app.change(function, self.submission, *args)
+            if self.settings:
+                await self.app.ask(self.read_levels)
         self.show()
 
     def change(self, function: Callable[..., Awaitable[Submission]], *args: Any) -> None:
@@ -489,7 +542,8 @@ class SubmissionScreen(ServerScreen):
             return
 
         async def send(new: fields.Values) -> None:
-            patches = patches_of(f"/sections/{step.id}", self.submission.sections.get(step.id) or {}, new)
+            content = self.submission.sections.get(step.id) or {}
+            patches = self.restricting(patches_of(f"/sections/{step.id}", content, new), content)
             if patches:
                 await self.save(self.client.patch_submission, patches)
 
@@ -514,7 +568,7 @@ class SubmissionScreen(ServerScreen):
             wanted = await link(client, self.item, field, before.get(metadata, []), new[metadata])
             submission = await self.get(submission.id)
             content = submission.sections.get(step.id) or {}
-            patches = patches_of(f"/sections/{step.id}", content, {metadata: wanted})
+            patches = self.restricting(patches_of(f"/sections/{step.id}", content, {metadata: wanted}), content)
             return await client.patch_submission(submission, patches) if patches else submission
 
         async def send(new: fields.Values) -> None:
