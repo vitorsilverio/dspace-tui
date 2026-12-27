@@ -54,6 +54,7 @@ from dspace_tui.relating import RelationsScreen
 from dspace_tui.rows import FormList
 from dspace_tui.rows import Row
 from dspace_tui.session import Session
+from dspace_tui.sources import choose_collection
 from dspace_tui.widgets import QUIET
 from dspace_tui.widgets import ServerScreen
 from dspace_tui.widgets import TopBar
@@ -97,6 +98,7 @@ class SubmissionScreen(ServerScreen):
     BINDINGS = [
         Binding("escape", "leave", "Back"),
         Binding("u", "upload", "Add a file"),
+        Binding("m", "move", "Move"),
         Binding("delete,backspace", "delete", "Remove", key_display="del"),
         Binding("ctrl+s", "send", "Send"),
         *QUIET,
@@ -426,7 +428,7 @@ class SubmissionScreen(ServerScreen):
         self.refresh_bindings()
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        if action == "send":
+        if action in ("send", "move"):
             return self.phase == "submission"
         if action == "delete":
             row = self.query_one("#form", FormList).current if self.is_mounted else None
@@ -444,6 +446,24 @@ class SubmissionScreen(ServerScreen):
         self.query_one("#form", FormList).current.delete()
 
     # Changing it
+
+    def action_move(self) -> None:
+        """Submit it to another collection, whose form can have other fields."""
+
+        async def move(submission: Submission, collection: DSpaceCollection) -> Submission:
+            step = next(step.id for step in self.steps if step.sectionType == "collection")
+            patch = MetadataPatch(op=PatchOperation.REPLACE, path=f"/sections/{step}", value=collection.uuid)
+            return await self.client.patch_submission(submission, [patch])
+
+        async def do(collection: DSpaceCollection) -> None:
+            try:
+                await self.save(move, collection)
+            except ServerProblem as problem:
+                self.notify(str(problem), title="Not moved", severity="error", markup=False)
+            else:
+                self.action_reload()
+
+        choose_collection(self, "Submit to", "", lambda one: self.run_worker(do(one), group="change"))
 
     async def save(self, function: Callable[..., Awaitable[Submission]], *args: Any) -> None:
         """Do one change, after the ones before it."""

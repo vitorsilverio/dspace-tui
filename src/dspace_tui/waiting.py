@@ -47,6 +47,7 @@ from dspace_tui.sections import Record
 from dspace_tui.sections import Section
 from dspace_tui.sections import pick
 from dspace_tui.sheet import write_sheet
+from dspace_tui.supervision import SupervisionScreen
 from dspace_tui.widgets import QUIET
 from dspace_tui.widgets import FacetList
 from dspace_tui.widgets import MarkList
@@ -499,6 +500,8 @@ class WaitingScreen(SearchScreen):
         if reviewed:
             choices["give"] = ("Give to a reviewer…" if acts else "Take for yourself") + how_many(reviewed, cases)
             choices["send back"] = "Send back to the submitter…" + how_many(reviewed, cases)
+        if len(cases) == 1 and not reviewed:
+            choices["follow"] = "Who follows it…"
         choices["delete"] = "Delete…"
         title = cases[0].title if len(cases) == 1 else f"{len(cases):,} submissions"
 
@@ -510,6 +513,8 @@ class WaitingScreen(SearchScreen):
                     self.start(self.choose_reviewer(reviewed, anyone=acts), "manage")
                 case "send back":
                     self.ask_first(reviewed, "Send back to the submitter", SENT_BACK, "Send it back", send_back)
+                case "follow":
+                    self.app.push_screen(SupervisionScreen(cases[0].item, self.tab), lambda _: self.action_reload())
                 case "delete":
                     self.ask_first(cases, "Delete submissions", DELETED, "Delete it", delete)
 

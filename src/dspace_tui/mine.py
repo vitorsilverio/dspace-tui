@@ -83,12 +83,15 @@ class MyDSpaceScreen(ServerScreen):
             with Vertical(id="waiting"):
                 yield EntryList(id="submissions", classes="box")
                 yield EntryList(id="reviews", classes="box")
+                yield EntryList(id="followed", classes="box")
             yield Details(id="preview", classes="box")
         yield Footer()
 
     def on_mount(self) -> None:
         self.query_one("#submissions").border_title = "Your submissions"
         self.query_one("#reviews").border_title = "Reviews"
+        self.query_one("#followed").border_title = "Submissions that you follow"
+        self.query_one("#followed").display = False
         self.query_one("#preview").border_title = "Item"
         self.action_reload()
 
@@ -117,12 +120,17 @@ class MyDSpaceScreen(ServerScreen):
         return True
 
     def action_reload(self) -> None:
-        for widget_id, load in (("submissions", self.load_submissions), ("reviews", self.load_reviews)):
+        for widget_id, load in self.loads.items():
             widget = self.query_one(f"#{widget_id}", EntryList)
             if self.app.session is None:
                 widget.say("Press l to log in and see yours.")
             else:
                 self.start(load(widget.page), widget_id)
+
+    @property
+    def loads(self) -> dict[str, Callable[[int], Awaitable[None]]]:
+        """How to fill each list."""
+        return {"submissions": self.load_submissions, "reviews": self.load_reviews, "followed": self.load_followed}
 
     async def load_submissions(self, page: int = 0) -> None:
         widget = self.query_one("#submissions", EntryList)
@@ -136,6 +144,16 @@ class MyDSpaceScreen(ServerScreen):
         widget = self.query_one("#reviews", EntryList)
         await self.load(widget, find_reviews, review_entry, page, "No reviews wait for you.")
         self.choose_focus()
+
+    async def load_followed(self, page: int = 0) -> None:
+        """Most people follow none, so the list only shows when there is something in it."""
+        widget = self.query_one("#followed", EntryList)
+        if "administratorOf" in self.app.session.may:
+            # The server answers with the ones of everyone, which are in the administration
+            widget.display = False
+            return
+        total = await self.load(widget, find_followed, submission_entry, page, "You follow no submissions.")
+        widget.display = bool(total)
 
     def choose_focus(self) -> None:
         """Start in the reviews when only they have something."""
@@ -177,8 +195,7 @@ class MyDSpaceScreen(ServerScreen):
         return total
 
     def on_result_list_page_turned(self, event: ResultList.PageTurned) -> None:
-        load = self.load_submissions if self.focused.id == "submissions" else self.load_reviews
-        self.start(load(event.page), self.focused.id)
+        self.start(self.loads[self.focused.id](event.page), self.focused.id)
 
     def on_result_list_item_highlighted(self, event: ResultList.ItemHighlighted) -> None:
         self.show_preview()
@@ -246,6 +263,17 @@ async def find_submissions(
 ) -> tuple[Sequence[DSpaceObject | WorkspaceItem], int]:
     """The submissions of a user that are not finished, in the review and in the repository, as in the web interface."""
     found = await client.search(configuration="workspace", page=page, size=size)
+    return [hit.object for hit in found.hits], found.page.totalElements
+
+
+async def find_followed(
+    client: AsyncDSpaceClient, user: str, page: int, size: int
+) -> tuple[Sequence[WorkspaceItem], int]:
+    """The submissions of others that a group of the user follows."""
+    found = await client.search(configuration="supervisedWorkspace", page=page, size=size)
+    # An older server answers an unknown name with everything that is in the repository
+    if any(hit.object.type != "workspaceitem" for hit in found.hits):
+        return [], 0
     return [hit.object for hit in found.hits], found.page.totalElements
 
 

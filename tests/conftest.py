@@ -109,6 +109,8 @@ class FakeDSpace:
         found = list(self.items)
         if query.get("configuration") == ["workspace"]:
             return self.page_of([*self.depositing.mine(), *found[:1]], query, [])
+        if query.get("configuration") == ["supervisedWorkspace"]:
+            return self.page_of(self.depositing.followed, query, [])
         if query.get("configuration") == ["supervision"]:
             waiting, facets = self.queue.search(query)
             return self.page_of(waiting, query, facets)

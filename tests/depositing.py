@@ -105,6 +105,8 @@ class Depositing:
     sources: dict[str, list[str]] = field(default_factory=lambda: {"none": ["crossref", "myService"]})
     entries: list[dict] = field(default_factory=list)
     licenses: list[dict] = field(default_factory=lambda: list(LICENSES))
+    # The ones of others that a group of the person follows
+    followed: list[dict] = field(default_factory=list)
     # What the reviewer sent
     decisions: list[dict[str, list[str]]] = field(default_factory=list)
     # What was looked for in each service

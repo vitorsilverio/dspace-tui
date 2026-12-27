@@ -24,6 +24,7 @@ from dspace_tui.logo import change_logo
 from dspace_tui.mapping import MappedItemsScreen
 from dspace_tui.quality import EventsScreen
 from dspace_tui.submission import SubmissionScreen
+from dspace_tui.supervision import SupervisionScreen
 from dspace_tui.template import TemplateScreen
 
 # In one process, because the tests share what is on the server
@@ -1626,3 +1627,34 @@ async def test_exports_what_a_search_found(terminal, admin, studies):
     written = admin.get_bitstream_content(file).decode()
     assert "Rivers, and their water" in written
     assert "Mountains" not in written
+
+
+async def test_moves_and_follows_a_submission(terminal, admin, studies):
+    group = admin.create_eperson_group("Supervisors of the tests")
+    other = admin.create_collection({"dc.title": "Moved here"}, admin.get_collection_parent(studies[None]))
+    submission = admin.create_submission(studies[None])
+    item = admin.get_submission_item(submission)
+    try:
+        async with terminal(SERVER) as here:
+            await log_in(here, "admin@example.org", "admin")
+            await here.app.push_screen(SubmissionScreen(submission))
+            await here.settle()
+            await here.press("m")
+            await choose_found(here, "Moved here")
+            await here.settle()
+            assert "Moved here" in here.text
+            await here.press("escape")
+            await here.app.push_screen(SupervisionScreen(item, "admin"))
+            await here.settle()
+            for option, way in (("They see it and change it", "EDITOR"), ("They see it", "OBSERVER")):
+                await here.press("a")
+                await choose_found(here, "Supervisors of the tests")
+                await here.point("OptionList", option)
+                await here.press("enter")
+                assert ("change it" in here.text) == (way == "EDITOR")
+                assert "Supervisors of the tests" in here.text
+                await here.press("delete", "enter")
+                assert "No group follows this submission" in here.text
+    finally:
+        admin.delete_eperson_group(group)
+    assert admin.get_submission_collection(submission).uuid == other.uuid

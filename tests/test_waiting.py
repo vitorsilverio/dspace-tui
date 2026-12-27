@@ -262,3 +262,22 @@ async def test_saves_only_the_marked_ones(folder, waiting):
 def test_a_title_is_never_a_formula():
     assert plain("=1+1") == "'=1+1"
     assert plain("1+1") == "1+1"
+
+
+async def test_a_group_follows_a_submission(server, administered, waiting):
+    number = server.queue.add("Nobody sent it", 3, step=None)
+    async with waiting() as here:
+        await here.point("#results", "Nobody sent it")
+        await manage(here, "Who follows it")
+        assert "No group follows this submission" in here.text
+        await here.press("a")
+        await here.settle()
+        await here.point("OptionList", "Librarians")
+        await here.press("enter")
+        await here.point("OptionList", "see it and change it")
+        await here.press("enter")
+        assert "They see it and change it" in here.text
+        assert list(server.queue.followed.values()) == [("librarians", "EDITOR")]
+        await here.press("delete", "enter")
+        assert "No group follows this submission" in here.text
+    assert number not in server.queue.followed

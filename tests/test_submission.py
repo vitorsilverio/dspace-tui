@@ -275,3 +275,12 @@ async def test_says_why_it_was_sent_back(server, form):
         assert "Sent back by a reviewer" in here.text
         assert "Add the data" in here.text
         assert "(GMT)" not in here.text
+
+
+async def test_goes_to_another_collection(server, managed, form):
+    async with form() as here:
+        await here.press("m")
+        await here.settle()
+        await here.point("OptionList", "Drafts")
+        await here.press("enter")
+        assert here.sections["collection"] == "collection-2"
