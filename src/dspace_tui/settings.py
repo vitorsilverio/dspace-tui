@@ -18,6 +18,9 @@ class Settings:
     # The name of each server by its address, with the last one used first
     servers: dict[str, str] = field(default_factory=dict)
     theme: str = DEFAULT_THEME
+    # What the old address of a repeated item shows, page or withdrawn, and what the page says
+    old_address: str = "page"
+    note: str = ""
 
     @staticmethod
     def path() -> Path:
@@ -28,7 +31,8 @@ class Settings:
         try:
             data = json.loads(cls.path().read_text(encoding="utf-8"))
             servers = {str(address): str(name) for address, name in data["servers"].items()}
-            return cls(servers=servers, theme=str(data["theme"]))
+            old_address = "withdrawn" if data.get("old_address") == "withdrawn" else "page"
+            return cls(servers, str(data["theme"]), old_address, str(data.get("note", "")))
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             # There is no file yet, or it was edited by hand and has a mistake
             return cls()

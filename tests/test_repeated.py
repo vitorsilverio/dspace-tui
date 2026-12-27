@@ -7,6 +7,8 @@ from conftest import dso
 from conftest import log_in
 from managing import value
 
+from dspace_tui.settings import Settings
+
 FIRST, SECOND = "core/items/item-1", "core/items/item-2"
 
 
@@ -69,7 +71,16 @@ def names(managed, item: str) -> list[str]:
     return [file["name"] for file in managed.lists[f"core/bundles/bundle-{item}/bitstreams"]]
 
 
-async def test_makes_one_of_two_and_two_again(twins, repeated, folder):
+@pytest.fixture(params=["page", "withdrawn"])
+def old_address(request, folder):
+    """What the old address shows, as the person chose the last time."""
+    settings = Settings.load()
+    settings.old_address = request.param
+    settings.save()
+    return request.param
+
+
+async def test_makes_one_of_two_and_two_again(twins, repeated, folder, old_address):
     start, opened = repeated
     first, second = twins.objects[FIRST], twins.objects[SECOND]
     before = json.loads(json.dumps([first, second]))
@@ -99,15 +110,27 @@ async def test_makes_one_of_two_and_two_again(twins, repeated, folder):
         await here.press("enter")
         assert "Not open to everyone" in here.notices[-1]
 
-        await here.press("ctrl+s", "enter")
-        assert not second["withdrawn"], "The question starts on Cancel"
+        await here.press("ctrl+s", "ctrl+s")
+        assert ("Withdrawn, but not deleted" in here.text) == (old_address == "withdrawn")
+        await here.press("enter")
+        assert before == [first, second], "The question starts on Cancel"
+        await here.press("ctrl+s", "tab")
+        await here.type("It is there now")
         await here.press("ctrl+s", "up", "enter")
         assert "No more items that may be the same." in here.text
-        assert second["withdrawn"] and SECOND in twins.objects
+        assert SECOND in twins.objects
+        if old_address == "page":
+            assert (second["withdrawn"], second["discoverable"]) == (False, False)
+            assert texts(second, "dc.identifier.uri") == texts(first, "dc.identifier.uri")
+            assert texts(second, "dc.description") == ["It is there now"]
+        else:
+            assert (second["withdrawn"], second["discoverable"]) == (True, True)
+            assert texts(second, "dc.identifier.uri") == texts(before[1], "dc.identifier.uri")
+            assert not texts(second, "dc.description")
         assert texts(first, "dc.subject") == ["Light", "Optics"]
         assert texts(first, "dc.language.iso") == ["en"]
         assert texts(first, "dc.date.issued") == ["2019"]
-        assert texts(first, "dc.relation.replaces") == texts(second, "dc.identifier.uri")
+        assert texts(first, "dc.relation.replaces") == texts(before[1], "dc.identifier.uri")
         assert texts(second, "dc.relation.isreplacedby") == texts(first, "dc.identifier.uri")
         assert names(twins, "item-1") == ["thesis.pdf", "data.csv"]
         assert [one["uuid"] for one in twins.lists[f"{FIRST}/mappedCollections"]] == ["collection-2"]
@@ -132,14 +155,14 @@ async def test_stops_at_the_first_problem(server, twins, repeated):
         await opened(here)
         await here.press("enter")
         await here.point("#results", "On light")
-        await here.press("e", "ctrl+s", "up", "enter")
+        await here.press("e", "ctrl+s", "ctrl+s", "up", "enter")
         assert "It stopped here" in here.notices[-1]
-        assert not twins.objects[SECOND]["withdrawn"]
+        assert twins.objects[SECOND]["discoverable"]
         assert texts(twins.objects[FIRST], "dc.subject") == ["Light"]
         # It can be tried again
         server.replies["/server/api/core/bitstreams/data/content"] = (200, b"text")
-        await here.press("ctrl+s", "up", "enter")
-        assert twins.objects[SECOND]["withdrawn"]
+        await here.press("ctrl+s", "ctrl+s", "up", "enter")
+        assert not twins.objects[SECOND]["discoverable"]
 
 
 async def test_brings_only_what_is_marked(twins, repeated):
@@ -153,10 +176,33 @@ async def test_brings_only_what_is_marked(twins, repeated):
             await here.point("#results", name)
             await here.press("enter")
         assert "This one stays as it is" in here.text
-        await here.press("ctrl+s", "up", "enter")
+        await here.press("ctrl+s", "ctrl+s", "up", "enter")
         assert texts(twins.objects[FIRST], "dc.subject") == ["Light"]
         assert names(twins, "item-1") == ["thesis.pdf"]
-        assert twins.objects[SECOND]["withdrawn"]
+        assert not twins.objects[SECOND]["discoverable"]
+
+
+async def test_an_item_that_already_says_where_the_other_is(twins, repeated):
+    start, opened = repeated
+    twins.objects[SECOND]["metadata"]["dc.relation.isreplacedby"] = [value("https://repository.example.org/1")]
+    async with start() as here:
+        await opened(here)
+        # There is nothing to open in that line
+        form = here.app.screen.query_one("#form")
+        assert next(row.value for row in form.rows if row.label == "Items that may be the same") == "0"
+
+
+async def test_only_the_address_of_the_handle_changes(twins, repeated):
+    start, opened = repeated
+    addresses = twins.objects[SECOND]["metadata"]["dc.identifier.uri"]
+    addresses.insert(0, value("https://publisher.example.org/article"))
+    async with start() as here:
+        await opened(here)
+        await here.press("enter")
+        await here.point("#results", "On light")
+        await here.press("e", "ctrl+s", "ctrl+s", "up", "enter")
+        [ours] = texts(twins.objects[FIRST], "dc.identifier.uri")
+        assert texts(twins.objects[SECOND], "dc.identifier.uri") == ["https://publisher.example.org/article", ours]
 
 
 async def test_warns_when_only_the_copy_is_open(twins, repeated):

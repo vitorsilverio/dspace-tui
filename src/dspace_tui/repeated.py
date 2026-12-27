@@ -19,7 +19,10 @@ from dspace_tui.changes import History
 from dspace_tui.connection import ServerProblem
 from dspace_tui.connection import none_failed
 from dspace_tui.connection import together
+from dspace_tui.dialogs import Box
+from dspace_tui.dialogs import Form
 from dspace_tui.dialogs import Question
+from dspace_tui.joining import Page
 from dspace_tui.joining import Part
 from dspace_tui.joining import Step
 from dspace_tui.joining import Whole
@@ -48,9 +51,15 @@ SAID = {
     "file": "File added",
     "values": "Metadata added",
     "collection": "Added to the collection",
+    "address": "Leads to the one that stays",
+    "hide": "Taken out of the searches",
     "withdraw": "Withdrawn",
 }
 GREY = "$foreground 60%"
+OLD_ADDRESS = {
+    "page": "Opens a page with the address of the one that stays",
+    "withdrawn": "Only says that the item was withdrawn",
+}
 
 
 class GroupList(ResultList):
@@ -341,7 +350,33 @@ class JoinScreen(SideScreen):
 
     @property
     def plan(self) -> str:
+        """In words, what is going to be done, before the choice of what the old addresses show."""
+        return (
+            f"{self.gains}\n\nNo longer in the searches:\n{self.gone}\n\n"
+            "Nothing is deleted. Press ctrl+s to choose what the old address shows."
+        )
+
+    @property
+    def gone(self) -> str:
+        return "\n".join(f"{other.title}\n{other.address}" for other in self.others)
+
+    def full_plan(self, page: Page | None) -> str:
         """In words, all that is going to be done."""
+        if page:
+            what = (
+                f"Out of the searches, but not deleted:\n{self.gone}\n\n"
+                "The old address opens a page with the address of the one that stays. The old files stay in that page."
+            )
+        else:
+            what = (
+                f"Withdrawn, but not deleted:\n{self.gone}\n\n"
+                "The old address only says that the item was withdrawn. It doesn't lead to the one that stays."
+            )
+        return f"{self.gains}\n\n{what} The visits stay with each item.\n\nYou can undo it from the check-up."
+
+    @property
+    def gains(self) -> str:
+        """What the one that stays gets."""
         marked = self.results.marked.values()
         kinds = {kind: sum(part.kind == kind for part in marked) for kind in ("value", "file", "collection")}
         names = {"value": "value", "file": "file", "collection": "more collection"}
@@ -349,14 +384,7 @@ class JoinScreen(SideScreen):
         what = (
             f"gets {' and '.join(filter(None, (', '.join(brings[:-1]), *brings[-1:])))}" if brings else "stays as it is"
         )
-        gone = "\n".join(f"{other.title}\n{other.address}" for other in self.others)
-        return (
-            f"This one {what}:\n{self.keep.title}\n{self.keep.address}\n\n"
-            f"Withdrawn, but not deleted:\n{gone}\n\n"
-            "Readers don't find a withdrawn item any more. Its address doesn't lead to the one that stays, and its "
-            "visits don't go to it. Each of the two has the address of the other in its metadata.\n\n"
-            "You can undo it from the check-up."
-        )
+        return f"This one {what}:\n{self.keep.title}\n{self.keep.address}"
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         return self.is_ready and not self.is_joining if action == "join" else True
@@ -368,19 +396,38 @@ class JoinScreen(SideScreen):
             self.dismiss(False)
 
     def action_join(self) -> None:
+        """Ask what the old addresses show, and then whether to do it all."""
         parts = [part for part in self.results.items if part.uuid in self.results.marked]
-        title = f"Make one of these {len(self.others) + 1} items"
-        self.app.push_screen(
-            Question(title, self.plan, "Join them", loses_something=True),
-            lambda sure: self.run_worker(self.join(parts), group="change") if sure else None,
-        )
+        settings = self.app.settings
 
-    async def join(self, parts: list[Part]) -> None:
+        async def chosen(answers: dict[str, Any]) -> None:
+            # The same for the next groups, because the readers of a repository are always the same
+            settings.old_address, settings.note = answers["old"], answers["note"]
+            settings.save()
+
+        def ask(is_chosen: bool | None) -> None:
+            if is_chosen:
+                page = Page(settings.note) if settings.old_address == "page" else None
+                title = f"Make one of these {len(self.others) + 1} items"
+                question = Question(title, self.full_plan(page), "Join them", loses_something=True)
+                self.app.push_screen(question, lambda sure: self.start_joining(parts, page) if sure else None)
+
+        boxes = {
+            "old": Box("The old address", settings.old_address, OLD_ADDRESS),
+            "note": Box("What its page says", settings.note, hint="In the language of your readers, or nothing"),
+        }
+        hint = "What people find when they open a link to an item that is not in the searches any more."
+        self.app.push_screen(Form("The old address", boxes, chosen, hint), ask)
+
+    def start_joining(self, parts: list[Part], page: Page | None) -> None:
+        self.run_worker(self.join(parts, page), group="change")
+
+    async def join(self, parts: list[Part], page: Page | None) -> None:
         client = self.client
         self.is_joining = True
         self.refresh_bindings()
         try:
-            steps = await self.app.ask(steps_of, client, self.keep, self.others, parts)
+            steps = await self.app.ask(steps_of, client, self.keep, self.others, parts, page)
             history = History.start(client.api_info.dspaceServer, f"Joined {self.keep.title}")
         except (ServerProblem, OSError) as problem:
             self.notify(str(problem), title="Not done", severity="error", markup=False)

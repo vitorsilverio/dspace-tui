@@ -3,6 +3,14 @@
 A terminal app to explore and manage any DSpace repository, version 7 or later. It should be as pleasant to look at and as
 quick to use as bpytop. Follow these rules whether you are a person or a coding agent.
 
+## Rule number one
+**Never touch the contracts of the backend. This interface only makes the APIs easier to use.** What the REST API of DSpace
+doesn't let someone do, the app doesn't do: no SQL, no files on the server, no changes in its configuration, no rules for the
+web server in front of it. When the API has no way, say so to the user, and offer the best that it allows.
+
+It is for administrators to control their DSpaces **without dspace-angular running**. Whatever sends them to the web interface
+is something that is still missing here. Logging in at the site of a provider, such as OpenID Connect or ORCID, is the exception.
+
 ## What it is, and what it is not
 - **For any DSpace.** Nothing may depend on how one repository is set up. Ask the server what it has, such as its search
   filters, login methods and entity types, and leave out what it doesn't have.
@@ -99,8 +107,8 @@ quick to use as bpytop. Follow these rules whether you are a person or a coding 
   time, and can stop in the middle.
 - `src/dspace_tui/same.py`: which items may be the same, from a small sketch of each one that the check-up keeps.
 - `src/dspace_tui/joining.py`: what goes from one item to another, as steps that go to the file of the change, and how to undo
-  each step. Withdrawing is always the last one, and nothing here deletes an item. A closed file never goes, because the other
-  item can open it.
+  each step. The old item only goes away at the end, and nothing here deletes it. A handle can't lead to another item through
+  the API, so the old one opens a page with the new address. A closed file never goes, because the other item can open it.
 - `src/dspace_tui/repeated.py`: the screens to compare and join them.
 - `src/dspace_tui/images.py`: the thumbnails, with the optional extra `images`. Without it, nothing else may change.
 - `src/dspace_tui/styles.tcss`: the looks.

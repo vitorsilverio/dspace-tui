@@ -410,7 +410,8 @@ def twins(admin):
     admin.delete_community(community)
 
 
-async def test_makes_one_of_two_items(terminal, admin, twins):
+@pytest.mark.parametrize("old_address", ["page", "withdrawn"])
+async def test_makes_one_of_two_items(terminal, admin, twins, old_address):
     def all_of(item) -> tuple:
         now = admin.get_item(item)
         fields = {
@@ -421,7 +422,12 @@ async def test_makes_one_of_two_items(terminal, admin, twins):
             for bundle in admin.get_item_bundles(item).objects
             for file in admin.get_bundle_bitstreams(bundle).objects
         ]
-        return now.withdrawn, fields, files, [one.name for one in admin.get_item_mapped_collections(item).objects]
+        return (
+            (now.withdrawn, now.discoverable),
+            fields,
+            files,
+            [one.name for one in admin.get_item_mapped_collections(item).objects],
+        )
 
     stays, goes = twins
     before = [all_of(item) for item in twins]
@@ -436,18 +442,23 @@ async def test_makes_one_of_two_items(terminal, admin, twins):
         await here.point("#form", "Items that may be the same")
         await here.press("enter", "enter")
         await here.point("#results", "On stripes")
-        await here.press("e", "ctrl+s", "up", "enter")
+        await here.press("e", "ctrl+s")
+        if old_address == "withdrawn":
+            await here.press("enter", "down", "enter")
+        await here.press("ctrl+s", "up", "enter")
         assert "No more items that may be the same." in here.text
-        withdrawn, fields, files, mapped = all_of(stays)
-        assert not withdrawn
+        state, fields, files, mapped = all_of(stays)
+        assert state == (False, True)
         assert (fields["dc.subject"], files, mapped) == (
             ["Zebras", "Horses"],
             ["thesis.txt", "data.txt"],
             ["Old system"],
         )
         assert fields["dc.relation.replaces"] == before[1][1]["dc.identifier.uri"]
-        withdrawn, fields, files, _ = all_of(goes)
-        assert withdrawn
+        state, fields, files, _ = all_of(goes)
+        assert state == ((False, False) if old_address == "page" else (True, True))
+        leads_to = before[0 if old_address == "page" else 1]
+        assert fields["dc.identifier.uri"] == leads_to[1]["dc.identifier.uri"]
         assert files == ["thesis.txt", "data.txt"]
         assert fields["dc.relation.isreplacedby"] == before[0][1]["dc.identifier.uri"]
 

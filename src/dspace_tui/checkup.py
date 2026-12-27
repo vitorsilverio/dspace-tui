@@ -36,6 +36,7 @@ from dspace_tui.dialogs import Editor
 from dspace_tui.dialogs import Question
 from dspace_tui.entities import Group
 from dspace_tui.home import wrong_dates
+from dspace_tui.joining import REPLACED
 from dspace_tui.manage import ManageList
 from dspace_tui.manage import ManageScreen
 from dspace_tui.manage import do_each
@@ -139,7 +140,9 @@ class Checkup:
         else:
             self.fields.update((item.metadata or {}).keys())
         self.read.add(item.uuid)
-        self.sketches[item.uuid] = sketch(item)
+        # One that says which item is in its place is not a surprise
+        if not objects.first(item, REPLACED):
+            self.sketches[item.uuid] = sketch(item)
         for name, problem in find_problems(item):
             self.problems[name][problem.uuid] = problem
 

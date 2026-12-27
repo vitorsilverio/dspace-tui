@@ -24,7 +24,12 @@ async def test_remembers_the_servers_and_nothing_secret(server, terminal, folder
     async with terminal(server.url):
         pass
     saved = json.loads((folder / "config" / "settings.json").read_text())
-    assert saved == {"servers": {server.url: "Test repository"}, "theme": "dspace"}
+    assert saved == {
+        "servers": {server.url: "Test repository"},
+        "theme": "dspace",
+        "old_address": "page",
+        "note": "",
+    }
     async with terminal(None) as here:
         assert "Test repository" in here.text
         await here.press("enter")

@@ -37,6 +37,8 @@ MANY = re.compile(r"dc\.(subject|identifier|relation|coverage|description\.spons
 ADDRESS = "dc.identifier.uri"
 # What says in each of the items which one is the other
 REPLACES, REPLACED = "dc.relation.replaces", "dc.relation.isreplacedby"
+# Where a page says something to the readers in the web interface
+NOTE = "dc.description"
 
 
 @dataclass
@@ -58,8 +60,20 @@ class Whole:
         return objects.title(self.item)
 
     @property
+    def addresses(self) -> list[Metadata]:
+        return values_in(self.item, ADDRESS)
+
+    @property
+    def address_place(self) -> int | None:
+        """Which one of its addresses has the handle. The others can be of a publisher."""
+        texts = [value.value or "" for value in self.addresses]
+        places = [place for place, text in enumerate(texts) if self.item.handle and text.endswith(self.item.handle)]
+        return places[0] if places else 0 if texts else None
+
+    @property
     def address(self) -> str:
-        return objects.first(self.item, ADDRESS) or self.item.handle or ""
+        place = self.address_place
+        return (self.addresses[place].value if place is not None else self.item.handle) or ""
 
     @property
     def values(self) -> list[tuple[str, Metadata]]:
@@ -176,10 +190,22 @@ class Step:
     what: dict[str, Any] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class Page:
+    """What the old address of an item shows, when the item is not withdrawn: where the one that stays is."""
+
+    # Something to tell the readers, in their language
+    note: str = ""
+
+
 async def steps_of(
-    client: AsyncDSpaceClient, keep: Whole, others: Sequence[Whole], parts: Sequence[Part]
+    client: AsyncDSpaceClient, keep: Whole, others: Sequence[Whole], parts: Sequence[Part], page: Page | None = None
 ) -> list[Step]:
-    """Everything to do. Withdrawing the others is the last, when all that they had is in the one that stays."""
+    """Everything to do. The others go away at the end, when all that they had is in the one that stays.
+
+    DSpace has no way to make a handle lead to another item, and it hides what a withdrawn one says from the readers. So
+    what tells them where the other is, is a page: the old item, out of the searches, with the new address.
+    """
     known = {one.full_name for one in await metadata_fields(client)}
     values = [
         {"field": name, "value": with_text(value, value.value).model_dump(exclude_none=True)}
@@ -200,10 +226,21 @@ async def steps_of(
         if part.kind == "collection"
     ]
     for other in others:
-        if REPLACED in known and keep.address:
-            note = [{"field": REPLACED, "value": {"value": keep.address}}]
-            steps.append(Step("values", other.title, other.uuid, {"values": note}))
-        steps.append(Step("withdraw", other.title, other.uuid))
+        says = {REPLACED: keep.address if REPLACED in known else "", NOTE: page.note if page else ""}
+        place = other.address_place
+        if page and place is None:
+            says[ADDRESS] = keep.address
+        if says := {name: text for name, text in says.items() if text}:
+            values = [{"field": name, "value": {"value": text}} for name, text in says.items()]
+            steps.append(Step("values", other.title, other.uuid, {"values": values}))
+        if page is None:
+            steps.append(Step("withdraw", other.title, other.uuid))
+            continue
+        if place is not None:
+            what = {"old": other.address, "new": keep.address}
+            steps.append(Step("address", other.title, other.uuid, what))
+        if getattr(other.item, "discoverable", True):
+            steps.append(Step("hide", other.title, other.uuid))
     return steps
 
 
@@ -232,9 +269,23 @@ async def do_step(client: AsyncDSpaceClient, history: History, step: Step) -> No
             do = lambda: client.update_item_metadata(step.item, patches)  # noqa: E731
         case "collection":
             do = lambda: client.map_item(step.item, what["collection"])  # noqa: E731
+        case "address":
+            do = lambda: change_address(client, step.item, what["old"], what["new"])  # noqa: E731
+        case "hide":
+            do = lambda: client.set_item_discoverable(step.item, False)  # noqa: E731
         case _:
             do = lambda: client.withdraw_item(step.item)  # noqa: E731
     await with_history(history, step, do)
+
+
+async def change_address(client: AsyncDSpaceClient, item: str, old: str, new: str) -> None:
+    """Put another address in the metadata of an item, where the old one is. It doesn't change the handle."""
+    found = values_in(await client.get_item(item), ADDRESS)
+    places = [place for place, value in enumerate(found) if value.value == old]
+    if places:
+        path = path_of(ADDRESS, places[0])
+        patch = MetadataPatch(op=PatchOperation.REPLACE, path=path, value=with_text(found[places[0]], new))
+        await client.update_item_metadata(item, [patch])
 
 
 async def with_history(history: History, step: Step, do: Callable[[], Awaitable[Any]]) -> None:
@@ -274,6 +325,10 @@ async def undo_step(client: AsyncDSpaceClient, history: History, number: int) ->
             mapped = await every(client, client.get_item_mapped_collections(item, size=100))
             if any(one.uuid == what["collection"] for one in mapped):
                 await client.unmap_item(item, what["collection"])
+        case "address":
+            await change_address(client, item, what["new"], what["old"])
+        case "hide":
+            await client.set_item_discoverable(item, True)
         case "withdraw":
             await client.reinstate_item(item)
         case other:

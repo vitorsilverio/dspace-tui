@@ -35,17 +35,32 @@ The app shows what the other items have that this one doesn't, already marked:
 `enter` marks or unmarks a line. The right side always says what will happen.
 
 ## Join them
-Press `ctrl+s`. After a question, the app brings what is marked, and only then **withdraws** the other items. It doesn't delete
-them. When something goes wrong, it stops, so an item is only withdrawn when all that you marked is in the other one.
+Press `ctrl+s` and choose what people find at the old address:
+
+- **A page with the address of the one that stays.** The old item goes out of the searches, and the address in its metadata is now
+  the new one. Who opens an old link finds its page, and one click takes them to the other. The web interface also says there that
+  the item is not in the searches. You can also write something for
+  them, such as *This work is now in another page*. The app remembers it for the next groups.
+- **Only that the item was withdrawn.** DSpace shows nothing else of a withdrawn item to the readers, not even where the other
+  one is.
+
+![What the old address shows](repeated-address.png)
+
+After a question, the app brings what is marked, and only then takes the other items out of the way. It doesn't delete them. When
+something goes wrong, it stops, so an item only goes away when all that you marked is in the other one.
+
+The search finds the item that stays by its old address too, because it is in `dc.relation.replaces`. The old item has the new one
+in `dc.relation.isreplacedby`.
 
 Some things don't go with it:
 
-- The old address says that the item was withdrawn. It doesn't lead to the one that stays. DSpace has no way to do that, but each
-  of the two has the address of the other in its metadata, in `dc.relation.replaces` and `dc.relation.isreplacedby`.
-- The visits and downloads stay with the item that was withdrawn.
+- The old address doesn't jump to the new one by itself. A handle belongs to one item, and the REST API of DSpace has no way to
+  give it to another.
+- The visits and downloads stay with the old item. So do its files, for who has their links. Withdraw it when nobody should open
+  them.
 - A DOI that the repository registered still leads to the old address. Change it where it is registered.
 - The people, projects and other items that are related to it. The [item](explore.md) shows them before you choose.
 
 ## Undo it
-Back in the check-up, under **Changes that you made from this computer**, press `enter` on **Joined** and the title. The item that
-was withdrawn comes back, and the other one loses what it got, even when someone changed other things in it meanwhile.
+Back in the check-up, under **Changes that you made from this computer**, press `enter` on **Joined** and the title. The old item
+is again as it was, and the other one loses what it got, even when someone changed other things in it meanwhile.
