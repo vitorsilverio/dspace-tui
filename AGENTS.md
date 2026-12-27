@@ -78,8 +78,9 @@ and opens an issue. When you add or finish something, change the list and write 
   own stack of screens.
 - `src/dspace_tui/connection.py`: connecting to a server, and asking it for several things at the same time. It turns what can
   go wrong into sentences. Its `Client` asks for the values in every language, because DSpace 10 hides the ones that are not
-  in the language of the reader, and refuses a change by place when values can be hidden. Every request goes through it:
-  never make another client.
+  in the language of the reader, and refuses a change by place when values can be hidden. It also sends back the level of
+  security that a value has, because a change without it takes the restriction out. A value that goes to another item needs
+  its own, as in `add_again`. Every request goes through it: never make another client.
 - `src/dspace_tui/motion.py`: what moves while something loads or arrives.
 - `src/dspace_tui/objects.py`: what to show of the objects of a server, and `clean`.
 - `src/dspace_tui/session.py` and `account.py`: who is logged in and what they may do, and the screens to log in and out. A
