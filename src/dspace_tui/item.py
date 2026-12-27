@@ -28,6 +28,8 @@ from dspace_tui import objects
 from dspace_tui.connection import ServerProblem
 from dspace_tui.connection import every
 from dspace_tui.connection import together
+from dspace_tui.copies import CopyForm
+from dspace_tui.copies import closed_files
 from dspace_tui.details import Details
 from dspace_tui.dialogs import Box
 from dspace_tui.dialogs import Choice
@@ -81,6 +83,9 @@ MANAGE = {
 }
 
 
+ASK = "\nEnter asks for a copy"
+
+
 class FileList(ServerList):
     """The files of an item."""
 
@@ -89,9 +94,11 @@ class FileList(ServerList):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.files: list[DSpaceBitstream] = []
+        # The ones that the person can only ask for
+        self.closed: frozenset[str] = frozenset()
 
-    def show(self, files: list[DSpaceBitstream]) -> None:
-        self.files = files
+    def show(self, files: list[DSpaceBitstream], closed: frozenset[str] = frozenset()) -> None:
+        self.files, self.closed = files, closed
         if not files:
             self.say("This item has no files, or you can't see them.")
             return
@@ -105,6 +112,10 @@ class FileList(ServerList):
                 (objects.one_line(file.name) or "Without a name", "bold"),
                 (f"\n{objects.file_size(file.sizeBytes)}", "$foreground 60%"),
                 (f"  {objects.first(file, 'dc.description')}", "$foreground 60%"),
+                (
+                    ASK if file.uuid in self.closed else "",
+                    "$text-warning",
+                ),
             )
             for file in self.files
         )
@@ -255,20 +266,20 @@ class ItemScreen(ServerScreen):
 
     async def load_files(self) -> None:
         widget = self.query_one("#files", FileList)
-        files = await self.fill(widget, self.find_files)
-        if files is not None:
-            widget.show(files)
+        if found := await self.fill(widget, self.find_files):
+            widget.show(*found)
             self.go_to_related()
 
-    async def find_files(self) -> list[DSpaceBitstream]:
-        client = self.client
-        return [
+    async def find_files(self) -> tuple[list[DSpaceBitstream], frozenset[str]]:
+        client, session = self.client, self.app.session
+        files = [
             file
             for bundle in await every(client, client.get_item_bundles(self.item, size=100))
             # The other bundles have what the repository made or keeps, such as thumbnails and the license
             if bundle.name == "ORIGINAL"
             for file in await every(client, client.get_bundle_bitstreams(bundle, size=100))
         ]
+        return files, await closed_files(client, session.user if session else None, self.item, files)
 
     async def load_place(self) -> None:
         client = self.client
@@ -334,7 +345,19 @@ class ItemScreen(ServerScreen):
             if (row := self.query_one("#related", RelatedList).current) and row.open:
                 row.open()
             return
-        self.app.download(self.query_one("#files", FileList).files[event.option_index])
+        files = self.query_one("#files", FileList)
+        file = files.files[event.option_index]
+        if file.uuid in files.closed:
+            self.ask_for_copy(file)
+        else:
+            self.app.download(file)
+
+    def ask_for_copy(self, file: DSpaceBitstream) -> None:
+        def sent(done: bool | None) -> None:
+            if done:
+                self.notify("The request is on its way. The answer comes by email.")
+
+        self.app.push_screen(CopyForm(self.item, file, asks_who=self.app.session is None), sent)
 
     # Changing it
 

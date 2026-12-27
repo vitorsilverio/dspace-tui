@@ -147,9 +147,9 @@ class AccountScreen(ModalScreen[None]):
             yield self.option("back", "Back to you", f"Go on as {self.app.myself.name}")
             yield from self.about_them("Their")
             return
-        yield from self.about_them("Your")
         yield self.option("here", "Log out here", "The web interface stays logged in")
         yield self.option("everywhere", "Log out everywhere", "Every session of this account, also on the web")
+        yield from self.about_them("Your")
         if "loginOnBehalfOf" in session.may:
             yield self.option("act", "Act as someone else", "See and do what another person can")
 
