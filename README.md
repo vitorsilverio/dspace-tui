@@ -107,7 +107,12 @@ The footer shows the other keys of each screen, and the mouse works too.
 | 0.11.0 | Repeated items: find them, compare them and make one of each group, without deleting anything |
 | 0.12.0 | Content: versions, relations with other items, other collections, logos and item templates |
 | 0.13.0 | Submissions that start from a file or from another service, with a Creative Commons license and links to people |
-| 1.0.0 | Everything that an administrator does in the web interface that makes sense in a terminal |
+| 0.14.0 | Acting as someone else, browsing from A to Z, connecting a profile with ORCID, and the submission fields that were missing |
+| 0.15.0 | The rest of the administration: texts of the site, supervision of submissions, access to many items and exports of searches |
+| 0.16.0 | The rest of what each person does: account, emails about what is new, copies of closed files and feedback |
+| 1.0.0 | Everything that the web interface does that makes sense in a terminal |
+
+[This page](https://vitorsilverio.github.io/dspace-tui/compared/) compares the app with the web interface, part by part.
 
 The [milestones](https://github.com/vitorsilverio/dspace-tui/milestones) show what is done.
 

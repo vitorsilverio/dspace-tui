@@ -1,0 +1,67 @@
+# Opens an issue when there is something new to do in dspace-angular, the web interface of DSpace
+name: Web interface
+
+on:
+  schedule:
+    - cron: "23 10 * * 1"
+  workflow_dispatch:
+  # Checks the file, and shows what the issue would say
+  pull_request:
+    paths:
+      - .github/dspace-angular.toml
+      - .github/workflows/angular.yml
+      - scripts/check_angular.py
+
+permissions:
+  contents: read
+
+env:
+  TITLE: The web interface of DSpace changed
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+      - name: Get dspace-angular
+        run: |
+          git init --quiet "$RUNNER_TEMP/angular"
+          commit=$(sed -n 's/^commit = "\(.*\)"$/\1/p' .github/dspace-angular.toml)
+          git -C "$RUNNER_TEMP/angular" fetch --quiet --depth 1 https://github.com/DSpace/dspace-angular \
+            "$commit" "+refs/heads/dspace-*_x:refs/remotes/origin/dspace-*_x"
+      - run: python scripts/check_angular.py "$RUNNER_TEMP/angular" --check
+      - run: |
+          python scripts/check_angular.py "$RUNNER_TEMP/angular" > "$RUNNER_TEMP/issue.md"
+          cat "$RUNNER_TEMP/issue.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Open or update the issue
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          file="$RUNNER_TEMP/issue.md"
+          if [ ! -s "$file" ]; then
+            echo "Nothing new in the web interface."
+            exit
+          fi
+          commit=$(sed -n 's/^commit = "\(.*\)"$/\1/p' "$file")
+          issues=$(gh issue list --state all --limit 1000 --json number,title,state,body,author)
+          mine='.[] | select(.title == env.TITLE and (.author.login | test("github-actions")))'
+          # Closing the issue means these changes were seen, so only newer ones open another
+          if [ -n "$(jq "$mine | select(.body | contains(\"$commit\")) | .number" <<< "$issues")" ]; then
+            echo "There is already an issue about $commit."
+            exit
+          fi
+          open=$(jq "[$mine | select(.state == \"OPEN\") | .number][0] // empty" <<< "$issues")
+          if [ -n "$open" ]; then
+            gh issue edit "$open" --body-file "$file"
+            gh issue comment "$open" --body "It changed again, and the description now has everything that is new."
+          else
+            gh issue create --title "$TITLE" --body-file "$file"
+          fi
