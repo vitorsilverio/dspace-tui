@@ -22,6 +22,7 @@ TopBar {
     background: $panel;
     #name { width: auto; padding: 0 1; color: $text-accent; text-style: bold; }
     #user { width: auto; max-width: 24; padding: 0 1; text-wrap: nowrap; text-overflow: ellipsis; color: $foreground 60%; }
+    &.acting #user { max-width: 40; background: $warning; color: $background; text-style: bold; }
     #activity { width: 2; color: $primary; }
     #server-name { width: 1fr; padding: 0 1; text-align: right; text-wrap: nowrap; text-overflow: ellipsis; }
 }

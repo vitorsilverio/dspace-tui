@@ -13,6 +13,7 @@ from dspace import DSpaceApiError
 from dspace import DSpaceClient
 from dspace import Metadata
 from dspace import MetadataPatch
+from dspace import PolicyAction
 from dspace.content import CollectionAction
 from dspace.dspace_objects import EndpointGroup
 
@@ -1445,3 +1446,32 @@ async def test_the_authors_of_a_submission_are_people(terminal, admin, studies):
         assert authors() == ["Wave, Ana", "Berg, Ida"]
         assert len(admin.get_item_relationships(item).objects) == 1
     admin.delete_submission(submission)
+
+
+async def test_acts_as_someone_else(terminal, admin, studies):
+    person = admin.create_eperson("acted@example.org", "Pat", "Actor")
+    group = admin.create_eperson_group("Actors")
+    admin.add_group_member(group, person)
+    admin.create_resource_policy(studies[None], PolicyAction.ADD, group=group)
+    try:
+        async with terminal(SERVER) as here:
+            await log_in(here, "admin@example.org", "admin")
+            await here.press("l")
+            await here.point("OptionList", "Act as someone else")
+            await here.press("enter")
+            await choose_found(here, "Actor")
+            await here.press("enter")
+            assert "Acting as Pat Actor" in here.text
+            assert "5 Admin" not in here.text
+            await here.press("4", "a")
+            await choose_found(here, "Everything else")
+            assert "Acting as Pat Actor" in here.text
+            submission = here.app.screen.submission
+            assert admin.get_submission_submitter(submission).uuid == person.uuid
+            await here.press("ctrl+b")
+            assert "Acting as" not in here.text and "5 Admin" in here.text
+            assert "Person: Pat Actor" in here.text
+            admin.delete_submission(submission)
+    finally:
+        admin.delete_eperson(person)
+        admin.delete_eperson_group(group)

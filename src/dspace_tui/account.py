@@ -2,6 +2,7 @@
 
 from collections.abc import Awaitable
 from collections.abc import Callable
+from collections.abc import Iterator
 from contextlib import suppress
 from urllib.parse import urlsplit
 
@@ -22,6 +23,7 @@ from dspace_tui import objects
 from dspace_tui.connection import ServerProblem
 from dspace_tui.motion import Status
 from dspace_tui.session import PERMISSIONS
+from dspace_tui.session import Session
 from dspace_tui.session import has_profiles
 
 METHODS = {"shibboleth": "Shibboleth", "oidc": "OpenID Connect", "orcid": "ORCID", "saml": "SAML"}
@@ -120,26 +122,34 @@ class AccountScreen(ModalScreen[None]):
 
     def compose(self) -> ComposeResult:
         session = self.app.session
+        they = "they" if self.app.myself else "you"
         with VerticalScroll(classes="box dialog", can_focus=False) as dialog:
             dialog.border_title = "Account"
             can = [text for name, text in PERMISSIONS.items() if name in session.may]
             yield Static(
                 Content.assemble(
+                    ("You are acting as\n" if self.app.myself else "", "$foreground 60%"),
                     (session.name, "bold $text-accent"),
                     (f"\n{session.email}", "$foreground 60%"),
                     ("\n\nGroups\n", "$foreground 60%"),
                     ", ".join(session.groups) or "None",
-                    ("\n\nIn the whole site, you can\n", "$foreground 60%"),
-                    "\n".join(f"✓ {text}" for text in can) or "Only see what is there for you",
+                    (f"\n\nIn the whole site, {they} can\n", "$foreground 60%"),
+                    "\n".join(f"✓ {text}" for text in can) or "Only see what is there for everyone",
                 )
             )
-            yield OptionList(
-                self.option("here", "Log out here", "The web interface stays logged in"),
-                self.option("everywhere", "Log out everywhere", "Every session of this account, also on the web"),
-                classes="box",
-            )
+            yield OptionList(*self.options(session), classes="box")
             yield Status(classes="message")
         yield Footer()
+
+    def options(self, session: Session) -> Iterator[Option]:
+        if self.app.myself:
+            # To log out would end the sessions of that person
+            yield self.option("back", "Back to you", f"Go on as {self.app.myself.name}")
+            return
+        yield self.option("here", "Log out here", "The web interface stays logged in")
+        yield self.option("everywhere", "Log out everywhere", "Every session of this account, also on the web")
+        if "loginOnBehalfOf" in session.may:
+            yield self.option("act", "Act as someone else", "See and do what another person can")
 
     @staticmethod
     def option(name: str, label: str, about: str) -> Option:
@@ -152,15 +162,25 @@ class AccountScreen(ModalScreen[None]):
         # Without the answer, the window still has what it is for
         with suppress(ServerProblem):
             if await self.app.ask(has_profiles, self.app.client):
+                whose = "Their" if self.app.myself else "Your"
                 # At the end, so that the cursor stays where it is
                 self.query_one(OptionList).add_option(
-                    self.option("profile", "Your researcher profile", "Your publications, and what goes to ORCID")
+                    self.option(
+                        "profile", f"{whose} researcher profile", f"{whose} publications, and what goes to ORCID"
+                    )
                 )
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         if event.option_id == "profile":
             self.dismiss()
             self.app.open_profile()
+        elif event.option_id == "back":
+            self.dismiss()
+            self.app.action_stop_acting()
+        elif event.option_id == "act":
+            self.dismiss()
+            # The answer comes to whoever opens it, and this window is gone by then
+            self.app.call_next(self.app.choose_person)
         else:
             self.run_worker(self.log_out(everywhere=event.option_id == "everywhere"), exclusive=True)
 

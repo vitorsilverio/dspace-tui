@@ -87,6 +87,10 @@ class FakeDSpace:
     login_methods: str = 'password realm="DSpace REST API"'
     # What the user may do in the whole site
     may: set[str] = field(default_factory=lambda: {"administratorOf", "canSubmit"})
+    # What others may do, by the id of each
+    others: dict[str, set[str]] = field(default_factory=dict)
+    # What was asked in the name of someone else, and by whoever is logged in: the method, the path and who
+    behalf: list[tuple[str, str, str | None]] = field(default_factory=list)
     # The tokens that still work
     tokens: set[str] = field(default_factory=set)
     token_lifetime: int = 1800
@@ -269,6 +273,7 @@ def server() -> Iterator[FakeDSpace]:
         def change(self, method: str) -> None:
             body = self.body()
             path, _, query = self.path.partition("?")
+            fake.behalf.append((method, path, self.headers.get("X-On-Behalf-Of")))
             fake.ready.wait(5)
             if not self.logged_in:
                 self.answer(401, ERROR)
@@ -286,8 +291,10 @@ def server() -> Iterator[FakeDSpace]:
         def do_GET(self):
             path, _, query = self.path.partition("?")
             fake.requests.append(self.path)
+            someone = self.headers.get("X-On-Behalf-Of")
+            fake.behalf.append(("GET", path, someone))
             if path == "/server/api/authn/status":
-                links = {"eperson": {"href": f"{fake.url}/api/eperson/epersons/jane"}}
+                links = {"eperson": {"href": f"{fake.url}/api/eperson/epersons/{someone or 'jane'}"}}
                 body = {"authenticated": self.logged_in, "authenticationMethod": None, "_links": links}
                 self.answer(200, body, {"WWW-Authenticate": fake.login_methods})
                 return
@@ -362,7 +369,14 @@ def server() -> Iterator[FakeDSpace]:
         f"{core}/sites": (200, a_list("sites", [dso("site", "site-1", 0, {"dc.title": ["Test repository"]})])),
         "/server/api/authz/authorizations/search/object": (
             200,
-            lambda query: a_list("authorizations", [{"id": name} for name in query["feature"] if name in fake.may]),
+            lambda query: a_list(
+                "authorizations",
+                [
+                    {"id": name}
+                    for name in query["feature"]
+                    if name in fake.others.get(query.get("eperson", [""])[0], fake.may)
+                ],
+            ),
         ),
         "/server/api/eperson/epersons/jane": (
             200,

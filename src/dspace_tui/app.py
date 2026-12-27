@@ -12,9 +12,11 @@ from typing import TypeVar
 
 from dspace import AsyncDSpaceClient
 from dspace import DSpaceBitstream
+from dspace import DSpaceEPerson
 from dspace import DSpaceObject
 from dspace import SearchFilter
 from textual.app import App
+from textual.binding import Binding
 from textual.reactive import reactive
 from textual.signal import Signal
 from textual.theme import Theme
@@ -38,6 +40,8 @@ from dspace_tui.item import downloads_folder
 from dspace_tui.item import free_path
 from dspace_tui.mine import MyDSpaceScreen
 from dspace_tui.motion import Skeleton
+from dspace_tui.people import PersonScreen
+from dspace_tui.people import choose_person
 from dspace_tui.profile import ProfileScreen
 from dspace_tui.review import ReviewScreen
 from dspace_tui.search import SearchScreen
@@ -48,6 +52,7 @@ from dspace_tui.settings import DEFAULT_THEME
 from dspace_tui.settings import Settings
 from dspace_tui.submission import Submission
 from dspace_tui.submission import SubmissionScreen
+from dspace_tui.waiting import can_act_as
 from dspace_tui.widgets import ServerScreen
 
 T = TypeVar("T")
@@ -92,6 +97,7 @@ class DSpaceTui(App[None]):
 
     TITLE = "dspace-tui"
     CSS_PATH = "styles.tcss"
+    BINDINGS = [Binding("ctrl+b", "stop_acting", "Back to you", priority=True)]
     HORIZONTAL_BREAKPOINTS = [(0, "-narrow"), (110, "-wide")]
     VERTICAL_BREAKPOINTS = [(0, "-short"), (32, "-tall")]
 
@@ -104,6 +110,9 @@ class DSpaceTui(App[None]):
         self.client: AsyncDSpaceClient | None = None
         self.address = ""
         self.session: Session | None = None
+        # The login of the person at the keyboard, while the session is the one of someone else, and who that is
+        self.myself: Session | None = None
+        self.acted: DSpaceEPerson | None = None
         # Someone logged in or out, or the login ran out
         self.session_changed: Signal[Session | None] = Signal(self, "session_changed")
         self.settings = Settings.load()
@@ -141,19 +150,64 @@ class DSpaceTui(App[None]):
 
     async def use(self, client: AsyncDSpaceClient, address: str) -> None:
         """Open a server, and forget what the screens showed of the one before."""
-        old_client, old_tabs = self.client, self.tabs
-        self.client, self.address, self.session, self.owner = client, address, None, None
+        old_client = self.client
+        self.client, self.address, self.session, self.myself, self.owner = client, address, None, None, None
         self.settings.remember(address, client.api_info.dspaceName)
-        # Each server has its own screens, so the names of their modes can't repeat
-        self.opened += 1
-        self.tabs = {tab: f"{tab}-{self.opened}" for tab in TABS}
-        for tab, mode in self.tabs.items():
-            self.add_mode(mode, TABS[tab])
-        await self.switch_mode(self.tabs["home"])
-        for mode in old_tabs.values():
-            await self.remove_mode(mode)
+        await self.renew()
         if old_client:
             await old_client.close()
+
+    async def renew(self, tab: str = "home") -> None:
+        """Start again with new screens."""
+        old_tabs = self.tabs
+        # The names of the modes can't repeat
+        self.opened += 1
+        self.tabs = {name: f"{name}-{self.opened}" for name in TABS}
+        for name, mode in self.tabs.items():
+            self.add_mode(mode, TABS[name])
+        await self.switch_mode(self.tabs[tab])
+        for mode in old_tabs.values():
+            await self.remove_mode(mode)
+
+    async def act_as(self, person: DSpaceEPerson) -> None:
+        """Use everything as someone else, as the server lets some administrators do."""
+        client, myself = self.client, self.myself or self.session
+
+        async def start() -> Session:
+            if not await can_act_as(client, person, myself.user):
+                raise ServerProblem(
+                    "The server doesn't let you act as this person. Nobody can act as an administrator."
+                )
+            async with client.acting_as(person):
+                return await read_session(client)
+
+        session = await self.ask(start)
+        self.myself, self.acted = myself, person
+        await self.become(session)
+
+    async def become(self, session: Session, tab: str = "home") -> None:
+        # What the screens were still asking belongs to who they were for. A change or a download goes on as it started
+        for worker in self.workers:
+            if worker.node is not self:
+                worker.cancel()
+        self.session, self.owner, self.checkup = session, session.user, None
+        await self.renew(tab)
+
+    def choose_person(self) -> None:
+        choose_person(self)
+
+    def action_stop_acting(self) -> None:
+        self.run_worker(self.stop_acting(), group="acting", exclusive=True)
+
+    async def stop_acting(self) -> None:
+        """Go back to be who is at the keyboard, in the page of the person."""
+        if myself := self.myself:
+            self.myself = None
+            await self.become(myself, "admin")
+            self.push_screen(PersonScreen(self.acted, "admin"))
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        return self.myself is not None if action == "stop_acting" else super().check_action(action, parameters)
 
     @property
     def tab(self) -> str:
@@ -179,16 +233,19 @@ class DSpaceTui(App[None]):
 
     async def answer(self, function: Callable[..., Awaitable[T]], *args: Any, **kwargs: Any) -> T:
         """What a method of dspace-client answers, whatever the person does meanwhile."""
-        session = self.session
+        session, client = self.session, self.client
         self.asking += 1
         try:
-            return await ask(function, *args, **kwargs)
+            if self.myself is None:
+                return await ask(function, *args, **kwargs)
+            async with client.acting_as(session.user):
+                return await ask(function, *args, **kwargs)
         except LoginNeeded as problem:
             if session is None:
                 raise
             if session is self.session:
                 # Everything goes on without the login, instead of failing until there is another
-                self.session = None
+                self.session = self.myself = None
                 self.notify("Your login ran out. Press l to log in again.", severity="warning")
                 self.run_worker(self.log_out(everywhere=False))
             raise LoginEnded("Your login ran out.") from problem
@@ -239,7 +296,7 @@ class DSpaceTui(App[None]):
         await self.change_session(await ask(open_client, self.address), None)
 
     async def change_session(self, client: AsyncDSpaceClient, session: Session | None) -> None:
-        old, self.client, self.session = self.client, client, session
+        old, self.client, self.session, self.myself = self.client, client, session, None
         self.checkup = None
         self.session_changed.publish(session)
         await old.close()

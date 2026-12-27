@@ -22,7 +22,7 @@ PERMISSIONS = {
 
 
 # Parts of the server that can be off. dspace-angular finds them in the same way
-PARTS = ("canSeeQA", "coarNotifyEnabled")
+PARTS = ("canSeeQA", "coarNotifyEnabled", "loginOnBehalfOf")
 
 
 @dataclass(frozen=True)

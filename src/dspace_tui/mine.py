@@ -109,7 +109,7 @@ class MyDSpaceScreen(ServerScreen):
         return None
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        if action == "add":
+        if action in ("add", "start_from"):
             return self.can_submit
         if action == "delete":
             entry = self.highlighted

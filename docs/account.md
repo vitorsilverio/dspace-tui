@@ -22,6 +22,18 @@ key that you may not use is not there.
 In repositories that have them, **[Your researcher profile](integrations.md#your-researcher-profile)** is there too, with what
 goes from it to ORCID.
 
+## Act as someone else
+Administrators can use the app as another person, to see what that person sees, to test or to do something for them. Press `l`
+and choose **Act as someone else**, or press `o` in the page of the person, in **Administration > People**.
+
+![Acting as someone else](acting.png)
+
+Their name stays at the top, and the tabs, the keys and the submissions are theirs. It is not a rehearsal: what you submit,
+review, change or delete is saved in the repository as done by them. Press `ctrl+b` to go back to be you.
+
+The option is only there when the repository allows it, with `webui.user.assumelogin` in its configuration, and nobody can act
+as another administrator. Nothing in the app needs it: with your own account you have everything that you may do.
+
 ## Log out
 Press `l` and choose one:
 
