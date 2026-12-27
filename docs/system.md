@@ -51,6 +51,8 @@ A message at the top of the site, such as a warning about maintenance, with a ti
 page of this app. DSpace has only one, so `a` changes the one that is there. To take it away, choose not to show it.
 
 ## Texts of the site
+![What the pages of the site say](texts.png)
+
 What the pages of the web interface say: the header and the news of the home page, the footer, and the agreement that people
 accept to use it. Press `enter` on one to see it in each language, `a` to write it in another one, and `del` to take one out.
 Without any, DSpace shows the text that it comes with. Before DSpace 10, only the agreement is here.
