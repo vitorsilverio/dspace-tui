@@ -201,3 +201,19 @@ async def test_the_reviews_that_were_taken_come_first(claimed, pool):
 async def test_asks_for_no_submissions_without_a_login(server, terminal):
     async with terminal(server.url):
         assert not [query for query in asked(server, "/search/objects") if "configuration" in query]
+
+
+async def test_the_submissions_that_a_group_follows(server, terminal):
+    # An administrator has them in the administration
+    server.may = {"canSubmit"}
+    async with terminal(server.url) as here:
+        await log_in(here)
+        await here.press("4")
+        assert "Submissions that you follow" not in here.text
+        server.depositing.followed.append(server.depositing.add(5, dc_title="Of a student"))
+        await here.press("r")
+        assert "Submissions that you follow" in here.text
+        here.app.screen.query_one("#followed").focus()
+        await here.press("enter")
+        assert "2 things are missing" in here.text
+        assert "Of a student" in here.text

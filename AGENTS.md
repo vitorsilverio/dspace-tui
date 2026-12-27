@@ -98,14 +98,16 @@ and opens an issue. When you add or finish something, change the list and write 
   the first value of each one is the first entry, and `NOTHING` fills in the places of what an entry doesn't have.
 - `src/dspace_tui/manage.py`, `metadata.py`, `files.py` and `policies.py`: changing the content. `allowed` asks the server
   what the user may do with an object, and the menus only have that. Before a value is replaced or removed, it is read again,
-  so that nobody overwrites what someone else wrote meanwhile.
+  so that nobody overwrites what someone else wrote meanwhile. `restricted.py` has who sees each value, here and in the
+  form of a submission. The models of dspace-client have no such level, so it is read and sent apart.
 - `src/dspace_tui/versions.py`, `relating.py`, `mapping.py`, `template.py` and `logo.py`: the versions of an item, what it is
   related to, the other collections where it appears, what new items start with, and the logos. The server only answers whether
   a version may change through its item, because dspace-client has no way to ask it about a version.
 - `src/dspace_tui/admin.py`: the tab of the administration. Each list is a `Section`, which finds, creates and deletes its
   things. `people.py` has the screens of a person and of a group, and `roles.py` the groups with a role in a collection.
 - `src/dspace_tui/sections.py` and `system.py`: what a `Section` is, and the ones about the server: processes, health, alert,
-  audit and reports. An `optional` one only shows up when the server has it.
+  audit and reports. An `optional` one only shows up when the server has it. `texts.py` has what the pages of the web
+  interface say.
 - `src/dspace_tui/processes.py` and `batch.py`: running a script and following its process, and what scripts do with an item, a
   collection or a community.
 - `src/dspace_tui/statistics.py`: the visits and downloads.
@@ -115,10 +117,12 @@ and opens an issue. When you add or finish something, change the list and write 
   asks ORCID for the permission in a browser window, because the page that it goes back to is one of the web interface.
 - `src/dspace_tui/rows.py`: the list of names with their values that these screens and the submission form have.
 - `src/dspace_tui/servers.py`, `home.py`, `search.py`, `communities.py` and `item.py`: one for each screen. `details.py` is
-  the text about an item that some of them show, and `browse.py` the lists of authors, titles and so on.
+  the text about an item that some of them show, `browse.py` the lists of authors, titles and so on, and `finding.py` what has a handle, a DOI
+  or a uuid.
 - `src/dspace_tui/entities.py`: the kinds of items, what is related to an item and where the values from other items lead.
 - `src/dspace_tui/waiting.py`: the submissions of everyone that wait, in a `SearchScreen` of their own, and what to do with
-  many of them. The search says little about each one, so the rest comes after the list is there.
+  many of them. The search says little about each one, so the rest comes after the list is there. `supervision.py` has the
+  groups that follow one before it is sent. An order of DSpace doesn't say what it is for, so the permissions of the item do.
 - `src/dspace_tui/checks.py`: what can be wrong in a value, and what it should be. It only suggests what has one right answer.
 - `src/dspace_tui/changes.py`: changing the metadata of many items. What an item had is in a file before the server is told,
   and nothing changes when the value is not the one that the person saw. Whatever changes many items goes through here.

@@ -29,6 +29,8 @@ from dspace_tui.rows import Row
 
 # Where the files for the readers are
 MAIN = "ORIGINAL"
+# Who may put a new file in the place of another
+REPLACE = {"canReplaceBitstreamAdmin", "canReplaceBitstreamSubmitter"}
 ABOUT = {
     MAIN: "The files that people see on the page of the item.",
     "THUMBNAIL": "The small pictures of the files. The repository makes them.",
@@ -104,7 +106,9 @@ class FilesScreen(ManageScreen):
         may: set[str] = set()
 
         async def ask() -> None:
-            may.update(await allowed(self.client, user, file, "canEditMetadata", "canManagePolicies", "canDelete"))
+            may.update(
+                await allowed(self.client, user, file, "canEditMetadata", "canManagePolicies", *REPLACE, "canDelete")
+            )
 
         if not await attempt(self, ask):
             return
@@ -114,6 +118,9 @@ class FilesScreen(ManageScreen):
             choices["primary"] = "Don't open it first" if is_first else "Open it first"
         if "canManagePolicies" in may:
             choices["permissions"] = "Who can open it…"
+        if may & REPLACE:
+            # Only since DSpace 10, and when the settings of the server allow it
+            choices["replace"] = "Put a new file in its place…"
         if "canDelete" in may:
             choices["delete"] = "Delete it…"
 
@@ -131,10 +138,28 @@ class FilesScreen(ManageScreen):
                     self.change(self.client.set_primary_bitstream, bundle, file)
                 case "permissions":
                     self.app.push_screen(PermissionsScreen(file, self.tab))
+                case "replace":
+                    self.ask_replace(file)
                 case "delete":
                     self.ask_remove(file)
 
         self.app.push_screen(Choice(objects.one_line(file.name), choices), do)
+
+    def ask_replace(self, file: DSpaceBitstream) -> None:
+        def chosen(path: Path | None) -> None:
+            if not path:
+                return
+            names = {"new": path.name, "old": f"{objects.one_line(file.name)}, as it is now"}
+
+            def replace(name: str | None) -> None:
+                if name:
+                    self.run_worker(self.upload(path, file, keep_name=name == "old"), group="upload")
+
+            self.app.push_screen(Choice("The name of the new file", names), replace)
+
+        if self.is_free():
+            hint = "It gets the description and the permissions of the other one, which is deleted."
+            self.app.push_screen(FileChooser("New file", hint), chosen)
 
     def ask_remove(self, file: DSpaceBitstream) -> None:
         def remove(sure: bool | None) -> None:
@@ -161,17 +186,24 @@ class FilesScreen(ManageScreen):
             if path:
                 self.run_worker(self.upload(path), group="upload")
 
-        if self.uploading:
-            self.notify("Wait until the other file is uploaded.", severity="warning")
-        else:
+        if self.is_free():
             self.app.push_screen(FileChooser(), upload)
 
-    async def upload(self, path: Path) -> None:
+    def is_free(self) -> bool:
+        if self.uploading:
+            self.notify("Wait until the other file is uploaded.", severity="warning")
+        return not self.uploading
+
+    async def upload(self, path: Path, old: DSpaceBitstream | None = None, keep_name: bool = False) -> None:
+        """Add a file, or put it in the place of another."""
         client = self.client
 
         async def send(file: Upload) -> None:
             # Closed here, because this goes on when the person leaves the screen
             with file:
+                if old:
+                    await client.replace_bitstream(old, file, name=path.name, keep_name=keep_name)
+                    return
                 bundles = await every(client, client.get_item_bundles(self.obj, size=100))
                 bundle = next((bundle for bundle in bundles if bundle.name == MAIN), None)
                 bundle = bundle or await client.create_bundle(self.obj, MAIN)

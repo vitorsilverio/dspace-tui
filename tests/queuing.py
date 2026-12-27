@@ -46,6 +46,8 @@ class Queue:
     acting_as: str | None = None
     # The people who the server lets nobody act as
     administrators: set[str] = field(default_factory=lambda: {"max"})
+    # The groups that follow each submission, with what they may do
+    followed: dict[int, tuple[str, str]] = field(default_factory=dict)
     # The numbers of the submissions that can't change
     stuck: set[int] = field(default_factory=set)
 
@@ -93,6 +95,10 @@ class Queue:
 
     def answer(self, method: str, path: str, query: dict[str, list[str]], body: bytes) -> tuple[int, Any] | None:
         path = path.removeprefix("/server/api/")
+        if path.startswith("core/supervisionorders") or "waiting-" in query.get("uuid", [""])[0]:
+            answer = self.supervise(method, path, query)
+            if answer:
+                return answer
         if method != "GET":
             return self.change(method, path, query, body)
         if found := re.fullmatch(r"\w+/(?:workspace|workflow)items/(\d+)/(\w+)", path):
@@ -105,6 +111,8 @@ class Queue:
             return a_page(f"{found[1]}tasks", [{"id": number, "type": f"{found[1]}task"}] if is_there else [])
         if found := re.fullmatch(r"workflow/claimedtasks/(9\d\d)/owner", path):
             return 200, person(self.submissions[int(found[1])]["owner"])
+        if found := re.fullmatch(r"authz/resourcepolicies/70(\d\d)/group", path):
+            return 200, group(self.followed[int(found[1])][0])
         if re.fullmatch(r"workflow/pooltasks/9\d\d/group|core/collections/theses/workflowGroups/editor", path):
             return 200, group("editors")
         if (found := re.fullmatch(r"eperson/groups/([\w-]+)/(epersons|subgroups)", path)) and found[1] in self.groups:
@@ -115,6 +123,25 @@ class Queue:
         if path == "authz/authorizations/search/object" and "/epersons/" in query["uri"][0]:
             who = query["uri"][0].rpartition("/")[2]
             return a_page("authorizations", [] if who in self.administrators else [{"id": "loginOnBehalfOf"}])
+        return None
+
+    def supervise(self, method: str, path: str, query: dict[str, list[str]]) -> tuple[int, Any] | None:
+        """A real server doesn't say what an order is for."""
+        orders = [{"id": number, "type": "supervisionorder", "_links": {}} for number in self.followed]
+        if path == "core/supervisionorders":
+            self.followed[len(self.followed) + 1] = (query["group"][0], query["type"][0])
+            return 201, orders[0] if orders else {"id": 1, "type": "supervisionorder", "_links": {}}
+        if path == "core/supervisionorders/search/byItem":
+            return a_page("supervisionorders", orders)
+        if path == "authz/resourcepolicies/search/resource":
+            about = {"type": "resourcepolicy", "action": "WRITE", "policyType": "TYPE_SUBMISSION", "name": None}
+            found = [{"id": 7000 + number, **about} for number, one in self.followed.items() if one[1] == "EDITOR"]
+            return a_page("resourcepolicies", found)
+        if found := re.fullmatch(r"core/supervisionorders/(\d+)(/group)?", path):
+            if method == "DELETE":
+                del self.followed[int(found[1])]
+                return 204, b""
+            return 200, group(self.followed[int(found[1])][0])
         return None
 
     def part(self, number: int, one: dict, name: str) -> tuple[int, Any] | None:

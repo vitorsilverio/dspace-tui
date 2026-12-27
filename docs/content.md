@@ -15,6 +15,8 @@ can't change anything there.
 - The values of every language are there, whatever the language of the server is. When the server hides some from you, such as
   the ones that only administrators see, the app says so and doesn't change that field, because it could change the wrong one.
 - A value that only some people see, such as the email of a person in DSpace 10, stays that way when you change it.
+- Where the server lets you choose who sees a value, as DSpace 10 does for the email and the birth date of a person, `v`
+  chooses it: everyone, or only administrators and a few others. The fewest people see a new value until you say otherwise.
 - When you add one, type part of the name of the field to choose it from the ones that the repository has.
 - Each change is saved at once. If someone else changed the same value while you were writing, nothing is overwritten, and the
   app tells you.
@@ -30,6 +32,8 @@ have what the repository makes or keeps, such as thumbnails and the license.
   it.
 - `K` and `J` move it up and down.
 - `del` deletes it.
+- **Put a new file in its place**, in the menu of the file, keeps its description and its permissions. Only a DSpace 10 that
+  allows it in its settings has it.
 
 ## Permissions
 **Permissions** says who may do what with the item and with each of its files, or with a community or a collection.
@@ -86,7 +90,7 @@ An item belongs to one collection, and can appear in others too. It is the same 
 | Move it to another collection | It goes to another collection where you can submit, with its own permissions or with the ones of the collection |
 | Give it a DOI | DSpace [registers it](integrations.md#doi) later |
 | Withdraw it | It leaves the repository, but nothing is deleted. *Put it back in the repository* undoes it |
-| Delete it | The item and its files are gone. Nobody can bring them back |
+| Delete it | The item and its files are gone. Nobody can bring them back. When other items are related to it, you choose whether they keep what they show of it, such as the name of an author |
 
 The usual searches don't have what was withdrawn or hidden, not even for you. Press `5` and choose **Withdrawn or hidden** to
 find it again.

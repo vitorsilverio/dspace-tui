@@ -1,5 +1,7 @@
 """Versions, relationships, other collections, logos and item templates."""
 
+import re
+
 import entities
 import pytest
 from conftest import an_item
@@ -220,6 +222,27 @@ async def test_someone_related_them_first(server, terminal, people):
         await here.press("enter", "enter")
         assert here.notices == ["They are related already."]
         assert len(people.relationships) == 2
+
+
+@pytest.mark.parametrize(
+    ("option", "kept"), [("Keep it in them", ["0", "1"]), ("Take it out of them", []), ("Choose for each", ["0", "1"])]
+)
+async def test_the_related_items_can_keep_what_they_show(server, terminal, people, managed, option, kept):
+    managed.may.add("canDelete")
+    managed.put(f"core/items/{entities.BOOK}", next(one for one in server.items if one["uuid"] == entities.BOOK))
+    people.relate(1, entities.BOOK, entities.MAJA)
+    async with terminal(server.url) as here:
+        await log_in(here)
+        await open_the(here, "Ice and people")
+        await choose(here, "Delete it")
+        await here.point("OptionList", option)
+        await here.press("enter")
+        if "Choose" in option:
+            await here.press("ctrl+s")
+        await here.press("up", "enter")
+        assert "The item was deleted" in here.notices
+    [sent] = [path for path in server.requests if "copyVirtualMetadata" in path] or [""]
+    assert re.findall(r"copyVirtualMetadata=(\w+)", sent) == kept
 
 
 async def test_items_without_a_kind_have_no_relationships(server, terminal, managed):

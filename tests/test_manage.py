@@ -140,6 +140,30 @@ async def test_what_comes_from_a_related_item_stays(server, terminal, managed, i
         assert "Language" not in here.text
 
 
+async def test_who_sees_a_value(server, terminal, managed, item):
+    settings = {"metadataSecurityDefault": [], "metadataCustomSecurity": {"local.subject": [0, 1]}}
+    server.replies["/server/api/core/securitysettings/none"] = (200, settings)
+    async with terminal(server.url) as here:
+        await open_item(here)
+        await choose(here, "Edit the metadata")
+        assert "Who sees it" not in here.text
+        await here.press("a")
+        here.app.screen.query_one("#field").value = "local.subject"
+        here.app.screen.query_one("TextArea").text = "Only for us"
+        await here.press("ctrl+s")
+        [value] = item["metadata"]["local.subject"]
+        assert (value["value"], value["securityLevel"]) == ("Only for us", 1)
+        assert "Only for us  · restricted" in here.text
+        await here.press("v")
+        await here.point("OptionList", "Everyone")
+        await here.press("enter")
+        [value] = item["metadata"]["local.subject"]
+        assert (value["value"], value["securityLevel"]) == ("Only for us", 0)
+        assert "restricted" not in here.text
+        await here.point("#form", "dc.title")
+        assert "Who sees it" not in here.text
+
+
 # Files
 
 
@@ -193,6 +217,29 @@ async def test_all_that_can_be_done_with_a_file(server, terminal, managed, folde
         await here.press("enter")
         assert "Download it" in here.text
         assert "Delete it" not in here.text
+
+
+@pytest.mark.parametrize(("option", "name"), [("map.txt", "map.txt"), ("as it is now", "thesis.pdf")])
+async def test_puts_a_file_in_the_place_of_another(server, terminal, managed, tmp_path, option, name):
+    (tmp_path / "map.txt").write_text("a map")
+    async with terminal(server.url) as here:
+        await open_item(here)
+        await choose(here, "Files")
+        await here.press("enter")
+        # Not every server lets people do it
+        assert "Put a new file" not in here.text
+        managed.may.add("canReplaceBitstreamAdmin")
+        await here.press("escape", "enter")
+        await here.point("OptionList", "Put a new file in its place")
+        await here.press("enter")
+        here.app.screen.query_one("Input").value = str(tmp_path / "map.txt")
+        await here.press("enter")
+        await here.point("OptionList", option)
+        await here.press("enter")
+        assert here.notices == ["map.txt"]
+        files = managed.lists["core/bundles/ORIGINAL/bitstreams"]
+        assert [file["name"] for file in files] == [name, "data.csv"]
+        assert "core/bitstreams/file-1" not in managed.objects
 
 
 async def test_uploads_to_an_item_without_files(server, terminal, managed, tmp_path):

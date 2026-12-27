@@ -41,6 +41,7 @@ the cursor when there are no marks:
 | Give to a reviewer | It is in the reviews of the person that you choose, as if they had taken it |
 | Take for yourself | In the place of the one before, on servers where nobody can act as someone else |
 | Send back to the submitter | It goes back to their unfinished submissions, with what the reviewers changed |
+| Who follows it | The groups that see a submission before it is sent. `a` adds one, which can only see it or change it too |
 | Delete | Deletes it with its files, after another question |
 
 `d` saves the marked ones, or everything that the filters let in, to a CSV file in your downloads folder. It has the step, who

@@ -27,12 +27,12 @@ signs = [
 
 [[function]]
 name = "Search for a value in a field, such as a title that starts with a word"
-version = "0.15.0"
+where = "f, in the search"
 signs = ["folder shared/search/advanced-search"]
 
 [[function]]
 name = "Search that also finds communities and collections"
-version = "0.15.0"
+where = "w, in the search"
 signs = ["folder shared/object-collection"]
 
 [[function]]
@@ -70,7 +70,7 @@ signs = [
 
 [[function]]
 name = "Open something by its handle, DOI or uuid"
-version = "0.15.0"
+where = "g"
 signs = ["page /handle", "page /id", "folder lookup-by-id"]
 
 [[function]]
@@ -186,7 +186,7 @@ signs = ["folder shared/ds-select"]
 
 [[function]]
 name = "Move a submission to another collection"
-version = "0.15.0"
+where = "m, in the submission"
 signs = ["step collection"]
 
 [[function]]
@@ -216,7 +216,7 @@ signs = [
 
 [[function]]
 name = "Let a group follow or change the submission of someone"
-version = "0.15.0"
+where = "Administration > Waiting submissions > e"
 signs = ["folder admin/admin-workflow-page/admin-workflow-search-results/actions/workspace-item/supervision-order-*"]
 
 # Managing the content
@@ -265,7 +265,7 @@ signs = [
 
 [[function]]
 name = "Who can see each value of the metadata"
-version = "0.15.0"
+where = "v, in the metadata of the item"
 signs = ["folder item-page/edit-item-page/edit-metadata-security"]
 
 [[function]]
@@ -286,7 +286,7 @@ signs = [
 
 [[function]]
 name = "Put a new file in the place of another"
-version = "0.15.0"
+where = "enter, on a file of the item"
 signs = ["page /bitstream/:id/replace", "permission canReplaceBitstream*"]
 
 [[function]]
@@ -305,7 +305,7 @@ signs = ["page /*/edit/access-control", "folder item-page/edit-item-page/item-ac
 
 [[function]]
 name = "The same for the items that you mark in a search"
-version = "0.15.0"
+where = "e, in the search"
 signs = ["page /access-control/bulk-access", "menu access_control_bulk", "folder access-control/bulk-access"]
 
 [[function]]
@@ -337,7 +337,7 @@ signs = [
 
 [[function]]
 name = "Keep what related items show of an item that you delete"
-version = "0.15.0"
+where = "e, on the item"
 signs = ["folder item-page/edit-item-page/virtual-metadata"]
 
 [[function]]
@@ -380,7 +380,7 @@ signs = [
 
 [[function]]
 name = "Export what a search finds to a spreadsheet"
-version = "0.15.0"
+where = "e, in the search"
 signs = ["folder shared/search/search-export-csv"]
 
 [[function]]
@@ -420,12 +420,12 @@ signs = ["page /admin/reports", "page /admin/reports/*", "menu reports*", "menu 
 
 [[function]]
 name = "Edit the texts of the home page and of the other pages"
-version = "0.15.0"
+where = "Administration > Texts of the site"
 signs = ["page /admin/edit-cms-metadata", "menu edit-cms-metadata*", "folder admin/admin-edit-cms-metadata"]
 
 [[function]]
 name = "Edit the user agreement, and ask everyone to accept it again"
-version = "0.15.0"
+where = "Administration > Texts of the site"
 signs = ["page /admin/edit-user-agreement", "menu edit-user-agreement*", "folder admin/admin-edit-user-agreement"]
 
 # Other systems

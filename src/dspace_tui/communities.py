@@ -125,6 +125,30 @@ class CommunitiesScreen(ServerScreen):
         self.remember()
         self.start(self.load_top(), "tree")
 
+    async def go_to(self, obj: DSpaceObject) -> None:
+        """Open what it is in, and put the cursor on it."""
+        client = self.client
+
+        async def above() -> list[str]:
+            found = []
+            parent = await (client.get_collection_parent if obj.type == "collection" else client.get_community_parent)(
+                obj
+            )
+            while parent:
+                found.append(parent.uuid)
+                parent = await client.get_community_parent(parent)
+            return found
+
+        try:
+            places = await self.app.ask(above)
+        except ServerProblem as problem:
+            self.notify(str(problem), severity="error", markup=False)
+            return
+        self.remember()
+        self.opened |= set(places)
+        self.selected = obj.uuid
+        self.start(self.load_top(), "tree")
+
     def remember(self) -> None:
         """Keep how the tree is, for when it has other nodes."""
 

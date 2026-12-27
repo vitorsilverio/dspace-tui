@@ -30,7 +30,9 @@ app asks for one and shows the servers that you used before.
 ## What you can do
 - **Home:** the recent submissions, how much there is in the repository, and its main authors, subjects and dates. Press
   enter on an author or subject to see their items.
-- **Search:** any words, narrowed by the filters that the repository has, and sorted as you like.
+- **Search:** any words, or a value in one field, narrowed by the filters that the repository has, and sorted as you like.
+  Press `g` to go to a handle, a DOI or a uuid. Administrators export what they find, and change who opens the files of many
+  items at once.
 - **Browse:** press `b` for the authors, subjects, titles, dates and the other lists of the repository, from A to Z.
 - **Communities:** the whole tree, with the recent submissions of each community and collection. Press `f` to search inside
   one.
@@ -44,7 +46,7 @@ app asks for one and shows the servers that you used before.
 - **Reviews:** take one, look at the item and its files, and approve it, send it back with a reason, edit it, rate it or
   choose the reviewer. It depends on what the step of the workflow lets you do.
 - **Waiting submissions:** administrators see how long each one waits and who has it. They can give the reviews to someone
-  else, send back or delete many at once, and save the list for a spreadsheet.
+  else, send back or delete many at once, let a group follow a submission, and save the list for a spreadsheet.
 - **Items:** what they are about, all their metadata, and their files, to download.
 - **Content administration:** press `e` on an item, a collection or a community to edit its metadata, files and permissions,
   to move, hide, withdraw or delete it, or to create something in it. You only see what the server lets you do.
@@ -57,8 +59,8 @@ app asks for one and shows the servers that you used before.
 - **People and groups:** press `5` for the users, the groups and who is in them, the metadata fields and schemas, and the file
   formats. In the tree, choose who administers, submits to and reviews each collection.
 - **System:** in the same tab, run the scripts of the server and follow what they write, see the health of each part, show an
-  alert to everyone, and read the audit log and the reports. Export and import metadata and items, and run curation tasks, from
-  the menu of a collection or an item.
+  alert to everyone, write the texts of the site and the agreement of its users, and read the audit log and the reports. Export
+  and import metadata and items, and run curation tasks, from the menu of a collection or an item.
 - **Other systems:** accept or reject what OpenAIRE and others say that is missing in the items, start submissions from
   publications that they found, exchange messages with review services through COAR Notify, copy items from another repository
   through OAI-PMH, and choose what goes from your researcher profile to ORCID.
@@ -111,7 +113,7 @@ The footer shows the other keys of each screen, and the mouse works too.
 | 0.13.0 | Submissions that start from a file or from another service, with a Creative Commons license and links to people |
 | 0.13.1 | Metadata in several languages: an edit no longer changes the value of another language in DSpace 10, and keeps who can see a restricted value |
 | 0.14.0 | Acting as someone else, browsing from A to Z, connecting a profile with ORCID, and the submission fields that were missing |
-| 0.15.0 | The rest of the administration: texts of the site, supervision of submissions, access to many items and exports of searches |
+| 0.15.0 | The rest of the administration: texts of the site, who sees each value, supervision of submissions, access to many items and exports of searches |
 | 0.16.0 | The rest of what each person does: account, emails about what is new, copies of closed files and feedback |
 | 1.0.0 | Everything that the web interface does that makes sense in a terminal |
 

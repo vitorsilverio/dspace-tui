@@ -14,14 +14,18 @@ from dspace import DSpaceClient
 from dspace import Metadata
 from dspace import MetadataPatch
 from dspace import PolicyAction
+from dspace import SearchFilter
 from dspace.content import CollectionAction
 from dspace.dspace_objects import EndpointGroup
 
 from dspace_tui.details import NOTHING
+from dspace_tui.files import FilesScreen
 from dspace_tui.logo import change_logo
 from dspace_tui.mapping import MappedItemsScreen
+from dspace_tui.metadata import MetadataScreen
 from dspace_tui.quality import EventsScreen
 from dspace_tui.submission import SubmissionScreen
+from dspace_tui.supervision import SupervisionScreen
 from dspace_tui.template import TemplateScreen
 
 # In one process, because the tests share what is on the server
@@ -1533,3 +1537,228 @@ async def test_goes_through_the_lists(terminal):
         await here.point("OptionList", "Subject categories")
         await here.press("enter")
         assert "NATURAL SCIENCES" in here.text
+
+
+async def test_replaces_a_file(terminal, admin, studies, tmp_path):
+    (tmp_path / "new.txt").write_text("the new one")
+    item = admin.create_item({"dc.title": "A thesis with a wrong file"}, studies[None])
+    bundle = admin.create_bundle(item)
+    old = admin.upload_bitstream(bundle, b"old", name="old.txt", metadata={"dc.description": "The text"})
+    me = admin.get_current_user()
+    if not admin.get_authorizations_of_objects([old], me, ["canReplaceBitstreamAdmin"]).objects:
+        pytest.skip("Only DSpace 10 has it")
+    async with terminal(SERVER) as here:
+        await log_in(here, "admin@example.org", "admin")
+        await here.app.push_screen(FilesScreen(item, "communities"))
+        await here.settle()
+        await here.press("enter")
+        await here.point("OptionList", "Put a new file in its place")
+        await here.press("enter")
+        here.app.screen.query_one("Input").value = str(tmp_path / "new.txt")
+        await here.press("enter", "enter")
+        assert "new.txt" in here.text
+    [new] = admin.get_bundle_bitstreams(bundle).objects
+    assert (new.name, new.metadata["dc.description"][0].value) == ("new.txt", "The text")
+    assert new.uuid != old.uuid
+    assert admin.get_bitstream_content(new) == b"the new one"
+
+
+# The texts of the site
+
+
+@pytest.fixture
+def texts(admin):
+    """Takes out the ones that the test wrote."""
+    yield
+    [site] = admin.get_sites().objects
+    fields = [name for name in site.metadata if name in ("dc.rights", "dspace.cms.home-news")]
+    admin.update_site_metadata(site, [MetadataPatch(op="remove", path=f"/metadata/{name}") for name in fields])
+
+
+async def test_writes_the_agreement_and_asks_everyone_again(terminal, admin, texts):
+    me = admin.get_current_user()
+    accepted = "dspace.agreements.end-user"
+    admin.update_eperson_metadata(me, [MetadataPatch(op="add", path=f"/metadata/{accepted}", value={"value": "true"})])
+    async with terminal(SERVER) as here:
+        await log_in(here, "admin@example.org", "admin")
+        await here.press("5")
+        await here.point("#sections", "Texts of the site")
+        await here.press("enter")
+        await here.point("#records", "User agreement")
+        await here.press("enter", "a")
+        here.app.screen.query_one("TextArea").text = "# Be kind"
+        here.app.screen.query_one("Input").value = "en"
+        await here.press("ctrl+s")
+        assert "Ask everyone again" in here.text
+        await here.press("up", "enter")
+        [value] = (await here.app.client.get_sites()).objects[0].metadata["dc.rights"]
+        assert (value.value, value.language) == ("# Be kind", "en")
+    for _ in range(60):
+        if accepted not in admin.get_current_user().metadata:
+            return
+        time.sleep(0.5)
+    raise AssertionError("The person doesn't have to accept it again")
+
+
+async def test_exports_what_a_search_found(terminal, admin, studies):
+    for name in ("Rivers, and their water", "Mountains"):
+        admin.create_item({"dc.title": name}, studies[None])
+    async with terminal(SERVER) as here:
+        await log_in(here, "admin@example.org", "admin")
+        await here.press("2")
+        search = here.app.screen
+        search.scope = studies[None]
+        search.query_one("#query").value = "water OR mountains"
+        words = SearchFilter(name="title", value="rivers, their", operator="contains")
+        await here.press("escape")
+        for _ in range(40):
+            search.filters = [(words, "Title")]
+            await here.press("r")
+            if search.total == 1:
+                break
+            await here.pilot.pause(0.5)
+        await here.press("e", "enter", "enter")
+        for _ in range(60):
+            if "metadataExportSearch.csv" in here.text:
+                break
+            await here.pilot.pause(0.5)
+            await here.settle()
+        process = here.app.screen.process
+    [file] = [one for one in admin.get_process_files(process).objects if one.name.endswith(".csv")]
+    written = admin.get_bitstream_content(file).decode()
+    assert "Rivers, and their water" in written
+    assert "Mountains" not in written
+
+
+async def test_moves_and_follows_a_submission(terminal, admin, studies):
+    group = admin.create_eperson_group("Supervisors of the tests")
+    other = admin.create_collection({"dc.title": "Moved here"}, admin.get_collection_parent(studies[None]))
+    submission = admin.create_submission(studies[None])
+    item = admin.get_submission_item(submission)
+    try:
+        async with terminal(SERVER) as here:
+            await log_in(here, "admin@example.org", "admin")
+            await here.app.push_screen(SubmissionScreen(submission))
+            await here.settle()
+            await here.press("m")
+            await choose_found(here, "Moved here")
+            await here.settle()
+            assert "Moved here" in here.text
+            await here.press("escape")
+            await here.app.push_screen(SupervisionScreen(item, "admin"))
+            await here.settle()
+            for option, way in (("They see it and change it", "EDITOR"), ("They see it", "OBSERVER")):
+                await here.press("a")
+                await choose_found(here, "Supervisors of the tests")
+                await here.point("OptionList", option)
+                await here.press("enter")
+                assert ("change it" in here.text) == (way == "EDITOR")
+                assert "Supervisors of the tests" in here.text
+                await here.press("delete", "enter")
+                assert "No group follows this submission" in here.text
+    finally:
+        admin.delete_eperson_group(group)
+    assert admin.get_submission_collection(submission).uuid == other.uuid
+
+
+@pytest.mark.parametrize(("option", "kept"), [("Keep it in them", ["Moon, Ana"]), ("Take it out of them", [])])
+async def test_what_others_keep_of_a_deleted_item(terminal, admin, studies, option, kept):
+    book = admin.create_item({"dc.title": "Tides", "dspace.entity.type": "Publication"}, studies["Publication"])
+    names = {"dc.title": "Moon, Ana", "person.familyName": "Moon", "person.givenName": "Ana"}
+    person = admin.create_item({**names, "dspace.entity.type": "Person"}, studies["Person"])
+    [authors] = [
+        one for one in admin.get_relationship_types("Person").objects if one.leftwardType == "isAuthorOfPublication"
+    ]
+    admin.create_relationship(authors, book, person)
+    async with terminal(SERVER) as here:
+        await log_in(here, "admin@example.org", "admin")
+        await open_the_item(here, person)
+        await choose(here, "Delete it")
+        await here.point("OptionList", option)
+        await here.press("enter")
+        await here.press("up", "enter")
+        assert "The item was deleted" in here.notices
+    found = (admin.get_item(book).metadata or {}).get("dc.contributor.author", [])
+    assert [value.value for value in found] == kept
+
+
+async def test_who_opens_the_files_of_the_marked_items(terminal, admin, studies):
+    items = [admin.create_item({"dc.title": f"Closed box {number}"}, studies[None]) for number in range(2)]
+    files = [admin.upload_bitstream(admin.create_bundle(item), b"text", name="text.txt") for item in items]
+    async with terminal(SERVER) as here:
+        await log_in(here, "admin@example.org", "admin")
+        await here.press("2", "escape")
+        here.app.screen.scope = studies[None]
+        await again_until(here, "1-2 of 2")
+        await here.press("a", "e")
+        await here.point("OptionList", "Who can open the files of the 2 marked")
+        await here.press("enter")
+        here.app.screen.query_one("Select").value = "administrator"
+        await here.press("ctrl+s")
+        process = here.app.screen.process
+    admin.wait_for_process(process, timeout=60, interval=0.5)
+    for file in files:
+        [policy] = [one for one in admin.get_resource_policies(file).objects if one.action == PolicyAction.READ]
+        assert admin.get_policy_group(policy).name == "Administrator"
+
+
+async def test_who_sees_a_value(terminal, admin, studies):
+    needs_dspace_10(admin)
+    names = {"dc.title": "Moon, Ana", "person.familyName": "Moon", "person.givenName": "Ana"}
+    person = admin.create_item({**names, "dspace.entity.type": "Person"}, studies["Person"])
+
+    def level() -> int | None:
+        found = admin._request("GET", f"api/core/items/{person.uuid}").json()["metadata"]["person.email"]
+        return found[0].get("securityLevel")
+
+    async with terminal(SERVER) as here:
+        await log_in(here, "admin@example.org", "admin")
+        await here.app.push_screen(MetadataScreen(person, "communities"))
+        await here.settle()
+        await here.press("a")
+        here.app.screen.query_one("#field").value = "person.email"
+        here.app.screen.query_one("TextArea").text = "ana@example.org"
+        await here.press("ctrl+s")
+        assert "ana@example.org  · restricted" in here.text
+        assert level() == 1
+        await here.press("v")
+        await here.point("OptionList", "Everyone")
+        await here.press("enter")
+        assert "restricted" not in here.text
+        assert level() == 0
+
+
+def needs_dspace_10(client) -> None:
+    if not client.api_info.dspaceVersion.startswith("DSpace 10"):
+        pytest.skip("Only DSpace 10 has it")
+
+
+@pytest.mark.parametrize("submitter", ["admin@example.org", "sue@example.org"])
+async def test_who_sees_the_values_of_a_submission(terminal, admin, studies, deposits, submitter):
+    needs_dspace_10(admin)
+    group = admin.get_collection_role(studies["Person"], EndpointGroup.SUBMITTERS)
+    group = group or admin.create_collection_role(studies["Person"], EndpointGroup.SUBMITTERS)
+    admin.add_group_member(group, admin.find_eperson_by_email("sue@example.org"))
+    with DSpaceClient(SERVER) as client:
+        client.login(submitter, "admin" if submitter.startswith("admin") else "Reader-password-1")
+        submission = client.create_submission(studies["Person"])
+        item = client.get_submission_item(submission)
+
+    def saved() -> list[tuple[str, int]]:
+        found = admin._request("GET", f"api/core/items/{item.uuid}").json()["metadata"].get("person.email", [])
+        return [(value["value"], value.get("securityLevel")) for value in found]
+
+    async with terminal(SERVER) as here:
+        await log_in(here, submitter, "admin" if submitter.startswith("admin") else "Reader-password-1")
+        await here.app.push_screen(SubmissionScreen(submission))
+        await here.settle()
+        await fill_in(here, "Email", "ana@example.org")
+        assert saved() == [("ana@example.org", 1)]
+        # Who wrote it may not see its level any more, and can still change it
+        await fill_in(here, "Email", ".br")
+        assert saved() == [("ana@example.org.br", 1)]
+        await here.point("#form", "Email")
+        await here.press("v")
+        await here.point("OptionList", "Everyone")
+        await here.press("enter")
+        assert saved() == [("ana@example.org.br", 0)]

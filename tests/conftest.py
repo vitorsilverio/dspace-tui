@@ -109,11 +109,17 @@ class FakeDSpace:
         found = list(self.items)
         if query.get("configuration") == ["workspace"]:
             return self.page_of([*self.depositing.mine(), *found[:1]], query, [])
+        if query.get("configuration") == ["supervisedWorkspace"]:
+            return self.page_of(self.depositing.followed, query, [])
         if query.get("configuration") == ["supervision"]:
             waiting, facets = self.queue.search(query)
             return self.page_of(waiting, query, facets)
         if query.get("configuration") == ["administrativeView"]:
             return self.page_of(self.all_with(query), query, [])
+        if "community" in query.get("dsoType", []):
+            places = self.replies["/server/api/core/communities"][1]["_embedded"]["communities"]
+            places = places + self.replies["/server/api/core/collections"][1]["_embedded"]["collections"]
+            found = places + (found if "item" in query["dsoType"] else [])
         words = query.get("query")
         if words and ("relation." in words[0] or "search." in words[0]):
             found = [item for item in found if entities.matches(item, words[0])]
@@ -123,13 +129,16 @@ class FakeDSpace:
             found = [item for item in found if item["uuid"] in self.inside.get(scope[0], [])]
         for value in query.get("f.author", []):
             found = [item for item in found if value.removesuffix(",equals") in self.authors(item)]
+        for value in query.get("f.title", []):
+            text, _, operator = value.rpartition(",")
+            found = [item for item in found if (text in item["name"]) == (operator == "contains")]
         name, order = query.get("sort", ["dc.title,asc"])[0].split(",")
         if name != "score":
             found.sort(
                 key=lambda item: item["metadata"].get(name, [{"value": ""}])[0]["value"],
                 reverse=order.lower() == "desc",
             )
-        return self.page_of(found, query, self.facets(found))
+        return self.page_of(found, query, self.facets([one for one in found if one["type"] == "item"]))
 
     def all_with(self, query: dict[str, list[str]]) -> list[dict]:
         """The items that have, or don't have, the fields in the words of a search. The order is the one they are in."""
@@ -156,9 +165,13 @@ class FakeDSpace:
         elif query.get("configuration") == ["supervision"]:
             filters, orders = ["namedresourcetype", "submitter"], ["score", "dc.title"]
         else:
-            filters, orders = ["author", "subject", "dateIssued", "entityType"], ["score", "dc.title"]
+            filters = ["title", "author", "subject", "dateIssued", "entityType"]
+            orders = ["score", "dc.title"]
         return {
-            "filters": [{"filter": name, "operators": []} for name in filters],
+            "filters": [
+                {"filter": name, "operators": [{"operator": one} for one in ("equals", "contains", "notcontains")]}
+                for name in filters
+            ],
             "sortOptions": [{"name": name, "sortOrder": "desc" if name == "score" else "asc"} for name in orders],
         }
 
@@ -396,6 +409,10 @@ def server() -> Iterator[FakeDSpace]:
             200,
             a_list("groups", [dso("group", "group-1", 0, {"dc.title": ["Librarians"]}, permanent=False)]),
         ),
+        f"{core}/collections/collection-1": (200, collection),
+        f"{core}/collections/collection-1/parentCommunity": (200, community),
+        f"{core}/communities/community-1/parentCommunity": (204, b""),
+        f"{core}/communities/community-2/parentCommunity": (204, b""),
         f"{core}/collections/search/findSubmitAuthorized": (
             200,
             lambda query: a_list("collections", [collection] if "zzz" not in str(query) else []),

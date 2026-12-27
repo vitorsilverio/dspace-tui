@@ -1,9 +1,12 @@
 """All the metadata of an object, to change any of it."""
 
+from collections.abc import Callable
+
 from dspace import DSpaceObject
 from dspace import Metadata
 from dspace import MetadataPatch
 from dspace import PatchOperation
+from dspace.dspace_objects import MetadataSecurity
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.widgets import Input
@@ -23,6 +26,11 @@ from dspace_tui.manage import attempt
 from dspace_tui.manage import fetch
 from dspace_tui.manage import update
 from dspace_tui.manage import values_in
+from dspace_tui.restricted import choose
+from dspace_tui.restricted import levels_for
+from dspace_tui.restricted import restrictions
+from dspace_tui.restricted import who_sees
+from dspace_tui.restricted import with_level
 from dspace_tui.rows import FormList
 from dspace_tui.rows import Row
 
@@ -40,6 +48,8 @@ class ValueEditor(Editor):
         self.old = values_in(obj, field)[place] if place is not None else None
         self.names: list[str] = []
         self.found: list[str] = []
+        # Who sees a new value of a field, when the server lets choose it
+        self.level_of: Callable[[str], int | None] = lambda field: None
         self.saved: DSpaceObject | None = None
 
     def compose_fields(self) -> ComposeResult:
@@ -119,6 +129,7 @@ class ValueEditor(Editor):
                 raise ValueError("The repository has no field with this name.")
             value = Metadata(value=text, language=language or None)
             patch = MetadataPatch(op=PatchOperation.ADD, path=f"/metadata/{field}/-", value=value)
+            patch = with_level(patch, self.level_of(field))
             self.field = field
         else:
             now = values_in(await self.app.ask(fetch, client, self.obj), self.field)
@@ -147,15 +158,31 @@ class MetadataList(ManageList):
 class MetadataScreen(ManageScreen):
     """Every field of an object with its values."""
 
-    BINDINGS = [Binding("a", "add", "Add a value")]
+    BINDINGS = [Binding("a", "add", "Add a value"), Binding("v", "restrict", "Who sees it")]
     NAME = "Metadata"
     LIST = MetadataList
 
+    def __init__(self, obj: DSpaceObject, tab: str):
+        super().__init__(obj, tab)
+        # Who the server lets choose for each field, and who sees each value now
+        self.settings: MetadataSecurity | None = None
+        self.levels: dict[tuple[str, int], int] = {}
+        # Which value is in each line
+        self.places: list[tuple[str, int]] = []
+
     async def load(self) -> None:
-        obj = await self.fill(self.query_one("#form", FormList), fetch, self.client, self.obj)
-        if obj:
-            self.obj = obj
+        if found := await self.fill(self.query_one("#form", FormList), self.find):
+            self.obj, self.settings, self.levels = found
             self.show()
+
+    async def find(self) -> tuple[DSpaceObject, MetadataSecurity | None, dict[tuple[str, int], int]]:
+        obj = await fetch(self.client, self.obj)
+        settings = await restrictions(self.client, obj)
+        return obj, settings, await self.read_levels(obj)
+
+    async def read_levels(self, obj: DSpaceObject) -> dict[tuple[str, int], int]:
+        has_levels = obj.type == "item" and getattr(self.client, "knows_all", False)
+        return await self.client.levels_of(obj.uuid) if has_levels else {}
 
     def show(self) -> None:
         rows = [
@@ -163,7 +190,38 @@ class MetadataScreen(ManageScreen):
             for field, found in sorted((self.obj.metadata or {}).items())
             for place, value in enumerate(found)
         ]
+        self.places = [
+            (field, place) for field, found in sorted((self.obj.metadata or {}).items()) for place in range(len(found))
+        ]
         self.show_rows(rows, self.empty())
+
+    # Who sees a value
+
+    @property
+    def here(self) -> tuple[str, int] | None:
+        highlighted = self.query_one("#form", FormList).highlighted if self.is_mounted else None
+        return self.places[highlighted] if self.places and highlighted is not None else None
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action == "restrict":
+            here = self.here
+            return here is not None and bool(levels_for(self.settings, here[0]))
+        return super().check_action(action, parameters)
+
+    def action_restrict(self) -> None:
+        field, place = self.here
+        value = values_in(self.obj, field)[place]
+
+        async def restrict(level: int) -> None:
+            if values_in(await fetch(self.client, self.obj), field)[place : place + 1] != [value]:
+                raise ServerProblem(NOT_NOW)
+            patch = MetadataPatch(op=PatchOperation.REPLACE, path=f"/metadata/{field}/{place}", value=value)
+            await update(self.client, self.obj, [with_level(patch, level)])
+
+        choose(
+            *(self.app, field, levels_for(self.settings, field), self.levels.get((field, place))),
+            lambda level: self.change(restrict, level),
+        )
 
     def empty(self) -> str:
         """What to say when there is nothing."""
@@ -177,12 +235,17 @@ class MetadataScreen(ManageScreen):
             about.append(f"Language: {language}")
         if value.authority:
             about.append(f"Authority: {objects.one_line(value.authority)}")
+        level = self.levels.get((field, place))
+        if level is not None:
+            about.append(f"Who sees it: {who_sees(level)}")
         can_change = not is_virtual(value)
         if not can_change:
             about.append("It comes from a related item, so change it there.")
         return Row(
             objects.one_line(field),
-            objects.one_line(value.value) + (f"  [{language}]" if language else ""),
+            objects.one_line(value.value)
+            + (f"  [{language}]" if language else "")
+            + ("  · restricted" if level else ""),
             help="\n\n".join(about),
             open=(lambda: self.edit(field, place)) if can_change else None,
             delete=(lambda: self.ask_remove(field, place)) if can_change else None,
@@ -195,9 +258,14 @@ class MetadataScreen(ManageScreen):
         self.write(ValueEditor(self.obj))
 
     def write(self, editor: ValueEditor) -> None:
+        # As in the web interface, the fewest people see a new value until someone says otherwise
+        editor.level_of = lambda field: max(levels_for(self.settings, field), default=None)
+
         def saved(done: bool | None) -> None:
             if done:
                 self.obj = editor.saved
+                if editor.place is None and (level := editor.level_of(editor.field)) is not None:
+                    self.levels[editor.field, len(values_in(self.obj, editor.field)) - 1] = level
                 self.show()
                 if editor.place is None:
                     widget = self.query_one("#form", FormList)
@@ -227,6 +295,13 @@ class MetadataScreen(ManageScreen):
                 now.append(await update(self.client, self.obj, [patch]))
 
         if await attempt(self, do):
+            if len(now) > 1:
+                # The ones after it are one place before
+                self.levels = {
+                    (name, at - (name == field and at > place)): level
+                    for (name, at), level in self.levels.items()
+                    if (name, at) != (field, place)
+                }
             self.obj = now[-1]
             self.show()
             if len(now) == 1:

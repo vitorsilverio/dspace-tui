@@ -93,6 +93,15 @@ async def find_links(client: AsyncDSpaceClient, item: DSpaceObject, name: str) -
     return Links(name, sorted(links, key=lambda one: one.place), page.page.totalElements)
 
 
+async def ways_in_use(client: AsyncDSpaceClient, item: DSpaceObject) -> dict[str, str]:
+    """The names of the ways that an item is related, by the id of their types."""
+    ways = await ways_of(client, objects.kind(item))
+    pages = none_failed(await together(lambda way: client.get_item_relationships(item, way.name, size=1), ways))
+    totals = [page.page.totalElements for page in pages]
+    names = [f"{heading(way.name, objects.kind(item))} ({many:,})" for way, many in zip(ways, totals, strict=True)]
+    return {str(way.type.id): name for way, name, many in zip(ways, names, totals, strict=True) if many}
+
+
 async def find_relationship(
     client: AsyncDSpaceClient, item: DSpaceObject, way: Way, other: DSpaceObject
 ) -> Relationship | None:

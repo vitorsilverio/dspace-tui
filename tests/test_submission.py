@@ -275,3 +275,30 @@ async def test_says_why_it_was_sent_back(server, form):
         assert "Sent back by a reviewer" in here.text
         assert "Add the data" in here.text
         assert "(GMT)" not in here.text
+
+
+async def test_goes_to_another_collection(server, managed, form):
+    async with form() as here:
+        await here.press("m")
+        await here.settle()
+        await here.point("OptionList", "Drafts")
+        await here.press("enter")
+        assert here.sections["collection"] == "collection-2"
+
+
+async def test_who_sees_the_values(server, form):
+    settings = {"metadataSecurityDefault": [], "metadataCustomSecurity": {"dc.subject": [0, 1]}}
+    server.replies["/server/api/core/securitysettings/none"] = (200, settings)
+    async with form() as here:
+        await here.point("#form", "Subject")
+        assert "Who sees it" not in here.text
+        await here.press("enter")
+        await here.type("Water")
+        await here.press("ctrl+s")
+        [value] = here.sections["describe"]["dc.subject"]
+        assert (value["value"], value["securityLevel"]) == ("Water", 1)
+        await here.press("v")
+        await here.point("OptionList", "Everyone")
+        await here.press("enter")
+        [value] = here.sections["describe"]["dc.subject"]
+        assert (value["value"], value["securityLevel"]) == ("Water", 0)

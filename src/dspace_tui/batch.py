@@ -139,7 +139,7 @@ async def curate(screen: ServerScreen, obj: DSpaceObject) -> None:
     screen.app.push_screen(Choice(f"Curate {objects.title(obj)}", choices), chosen)
 
 
-async def change_access(screen: ServerScreen, obj: DSpaceObject) -> None:
+async def change_access(screen: ServerScreen, *targets: DSpaceObject) -> None:
     client = screen.client
     options = await ask(screen, client.get_bulk_access_options)
     if options is None:
@@ -153,10 +153,14 @@ async def change_access(screen: ServerScreen, obj: DSpaceObject) -> None:
 
     async def send(new: dict[str, Any]) -> Process:
         condition = condition_of(known[new["who"]], new["date"])
-        return await client.change_access(obj, files=[condition], replace=not new["add"])
+        return await client.change_access(list(targets), files=[condition], replace=not new["add"])
 
+    [obj, *others] = targets
     inside = "its files" if obj.type == "item" else f"the files of all the items in this {obj.type}"
-    show_form(screen, processes.ScriptForm(f"Access to {objects.title(obj)}", boxes, send, f"It changes {inside}."))
+    name = objects.title(obj)
+    if others:
+        inside, name = "the files of all of them", f"{len(targets):,} items"
+    show_form(screen, processes.ScriptForm(f"Access to {name}", boxes, send, f"It changes {inside}."))
 
 
 def label_of(condition: str) -> str:
