@@ -1,5 +1,6 @@
 """An item with its files."""
 
+import asyncio
 import re
 from collections.abc import Callable
 from contextlib import suppress
@@ -7,8 +8,10 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from dspace import DSpaceApiError
 from dspace import DSpaceBitstream
 from dspace import DSpaceObject
+from dspace import EditItemMode
 from dspace import Identifier
 from dspace.content import CollectionAction
 from platformdirs import user_downloads_path
@@ -28,6 +31,9 @@ from dspace_tui import objects
 from dspace_tui.connection import ServerProblem
 from dspace_tui.connection import every
 from dspace_tui.connection import together
+from dspace_tui.copies import CopyForm
+from dspace_tui.copies import closed_files
+from dspace_tui.copies import has_closed_files
 from dspace_tui.details import Details
 from dspace_tui.dialogs import Box
 from dspace_tui.dialogs import Choice
@@ -53,6 +59,7 @@ from dspace_tui.relating import ways_in_use
 from dspace_tui.search import RelatedScreen
 from dspace_tui.session import Session
 from dspace_tui.statistics import StatisticsScreen
+from dspace_tui.submission import SubmissionScreen
 from dspace_tui.versions import Versions
 from dspace_tui.versions import VersionsScreen
 from dspace_tui.versions import find_versions
@@ -61,9 +68,12 @@ from dspace_tui.widgets import ServerList
 from dspace_tui.widgets import ServerScreen
 from dspace_tui.widgets import TopBar
 
+# Not a feature of the server. It says which forms there are for the person
+FORMS = "forms"
 # What someone may do with an item, by the feature of the server that allows it
 MANAGE = {
     "canEditMetadata": "Edit the metadata…",
+    FORMS: "Edit it with the form…",
     "canManageBitstreamBundles": "Files…",
     "canManagePolicies": "Permissions…",
     "canManageRelationships": "Related items…",
@@ -81,6 +91,9 @@ MANAGE = {
 }
 
 
+ASK = "\nEnter asks for a copy"
+
+
 class FileList(ServerList):
     """The files of an item."""
 
@@ -89,9 +102,11 @@ class FileList(ServerList):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.files: list[DSpaceBitstream] = []
+        # The ones that the person can only ask for
+        self.closed: frozenset[str] = frozenset()
 
-    def show(self, files: list[DSpaceBitstream]) -> None:
-        self.files = files
+    def show(self, files: list[DSpaceBitstream], closed: frozenset[str] = frozenset()) -> None:
+        self.files, self.closed = files, closed
         if not files:
             self.say("This item has no files, or you can't see them.")
             return
@@ -105,6 +120,10 @@ class FileList(ServerList):
                 (objects.one_line(file.name) or "Without a name", "bold"),
                 (f"\n{objects.file_size(file.sizeBytes)}", "$foreground 60%"),
                 (f"  {objects.first(file, 'dc.description')}", "$foreground 60%"),
+                (
+                    ASK if file.uuid in self.closed else "",
+                    "$text-warning",
+                ),
             )
             for file in self.files
         )
@@ -135,6 +154,8 @@ class ItemScreen(ServerScreen):
         # The items that its metadata leads to
         self.linked: frozenset[str] = frozenset()
         self.versions = Versions()
+        # The ways to edit it with the form of a submission, which came with DSpace 10
+        self.modes: list[EditItemMode] = []
         # Whether the lists that have it are old now
         self.changed = False
 
@@ -192,8 +213,11 @@ class ItemScreen(ServerScreen):
 
     async def find_permissions(self, session: Session) -> frozenset[str]:
         client = self.client
-        features = [name for name in MANAGE if name != "quality" and name not in ASKS]
+        features = [name for name in MANAGE if name not in ("quality", FORMS) and name not in ASKS]
         may = await allowed(client, session.user, self.item, *features, "administratorOf")
+        with suppress(DSpaceApiError):
+            self.modes = (await client.get_edit_modes(self.item, size=100)).objects
+            may |= {FORMS} if self.modes else set()
         if "canSeeQA" in session.may:
             sources, asks = await together(
                 lambda ask: ask(self.item), (client.get_quality_sources, client.get_correction_types)
@@ -255,12 +279,18 @@ class ItemScreen(ServerScreen):
 
     async def load_files(self) -> None:
         widget = self.query_one("#files", FileList)
-        files = await self.fill(widget, self.find_files)
-        if files is not None:
-            widget.show(files)
+        if found := await self.fill(widget, self.find_files):
+            widget.show(*found)
             self.go_to_related()
 
-    async def find_files(self) -> list[DSpaceBitstream]:
+    async def find_files(self) -> tuple[list[DSpaceBitstream], frozenset[str]]:
+        """The files, and which ones are not open to the person."""
+        client, session = self.client, self.app.session
+        user = session.user if session else None
+        files, some_are_closed = await asyncio.gather(self.files_of_item(), has_closed_files(client, user, self.item))
+        return files, await closed_files(client, user, files) if some_are_closed else frozenset()
+
+    async def files_of_item(self) -> list[DSpaceBitstream]:
         client = self.client
         return [
             file
@@ -334,7 +364,19 @@ class ItemScreen(ServerScreen):
             if (row := self.query_one("#related", RelatedList).current) and row.open:
                 row.open()
             return
-        self.app.download(self.query_one("#files", FileList).files[event.option_index])
+        files = self.query_one("#files", FileList)
+        file = files.files[event.option_index]
+        if file.uuid in files.closed:
+            self.ask_for_copy(file)
+        else:
+            self.app.download(file)
+
+    def ask_for_copy(self, file: DSpaceBitstream) -> None:
+        def sent(done: bool | None) -> None:
+            if done:
+                self.notify("The request is on its way. The answer comes by email.")
+
+        self.app.push_screen(CopyForm(self.item, file, asks_who=self.app.session is None), sent)
 
     # Changing it
 
@@ -357,6 +399,8 @@ class ItemScreen(ServerScreen):
     def manage(self, chosen: str | None) -> None:
         client = self.client
         match chosen:
+            case "forms":
+                self.choose_form()
             case "canEditMetadata":
                 self.app.push_screen(MetadataScreen(self.item, self.tab), self.come_back)
             case "canManageBitstreamBundles":
@@ -391,6 +435,27 @@ class ItemScreen(ServerScreen):
                 self.start(self.ask_delete(), "delete")
             case action if action in batch.ACTIONS:
                 batch.start(self, action, self.item)
+
+    def choose_form(self) -> None:
+        """Most people have one, and an administrator can have another."""
+
+        def chosen(name: str | None) -> None:
+            if name is not None:
+                self.start(self.open_form(name), "form")
+
+        if len(self.modes) == 1:
+            chosen(self.modes[0].name)
+        else:
+            choices = {mode.name: objects.one_line(mode.label) or objects.readable(mode.name) for mode in self.modes}
+            self.app.push_screen(Choice("Which form", choices), chosen)
+
+    async def open_form(self, name: str) -> None:
+        try:
+            form = await self.app.ask(self.client.get_edit_item, self.item, name)
+        except ServerProblem as problem:
+            self.notify(str(problem), severity="error", markup=False)
+        else:
+            self.app.push_screen(SubmissionScreen(form, self.tab), self.come_back)
 
     async def ask_delete(self) -> None:
         """The items that are related to it can keep what they show of it, such as the name of an author."""

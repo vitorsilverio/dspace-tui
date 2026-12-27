@@ -58,6 +58,17 @@ async def test_opens_the_item_of_a_file_by_its_uuid(server, terminal):
         assert "Item number 25" in here.text and "Files" in here.text
 
 
+async def test_opens_an_item_with_an_address_of_its_own(server, terminal):
+    item = server.replies["/server/api/core/items/item-25"][1]
+    server.replies["/server/api/core/items/search/findByCustomURL"] = (
+        200,
+        lambda query: item if query["q"] == ["jane-doe"] else {},
+    )
+    async with terminal(server.url) as here:
+        await go_to(here, "https://example.org/entities/person/jane-doe?tab=1")
+        assert "Item number 25" in here.text and "Files" in here.text
+
+
 async def test_nothing_with_that_name(server, terminal):
     async with terminal(server.url) as here:
         await go_to(here, "11111111-1111-1111-1111-111111111111")

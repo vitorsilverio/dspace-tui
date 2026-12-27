@@ -96,6 +96,8 @@ and opens an issue. When you add or finish something, change the list and write 
   or from another service, `commons.py` chooses its Creative Commons license, and `linked.py` has the values that are other
   items: DSpace keeps them as relationships, and only the text is in the field. `grouped.py` has the fields with others inside:
   the first value of each one is the first entry, and `NOTHING` fills in the places of what an entry doesn't have.
+  `special.py` has the steps that only some repositories turn on. An item in the repository opens in the same form, as an
+  `edititem` of DSpace 10, and it can have more values than the form expects, which have to stay.
 - `src/dspace_tui/manage.py`, `metadata.py`, `files.py` and `policies.py`: changing the content. `allowed` asks the server
   what the user may do with an object, and the menus only have that. Before a value is replaced or removed, it is read again,
   so that nobody overwrites what someone else wrote meanwhile. `restricted.py` has who sees each value, here and in the
@@ -115,6 +117,8 @@ and opens an issue. When you add or finish something, change the list and write 
   publications that they found, the messages of COAR Notify, and the collections that copy from another repository.
 - `src/dspace_tui/profile.py`: the researcher profile of who is logged in, and what goes from it to ORCID. `orcid.py`
   asks ORCID for the permission in a browser window, because the page that it goes back to is one of the web interface.
+- `src/dspace_tui/me.py`, `about.py` and `copies.py`: what readers have: their own account with the emails about what is new,
+  what the repository says about itself, and asking for a file that is closed.
 - `src/dspace_tui/rows.py`: the list of names with their values that these screens and the submission form have.
 - `src/dspace_tui/servers.py`, `home.py`, `search.py`, `communities.py` and `item.py`: one for each screen. `details.py` is
   the text about an item that some of them show, `browse.py` the lists of authors, titles and so on, and `finding.py` what has a handle, a DOI

@@ -37,6 +37,15 @@ class ServerProblem(Exception):
     """The server could not be reached or gave no useful answer. The message is for the person to read."""
 
 
+class Refused(ServerProblem):
+    """The server didn't take a change of an item, because more would be wrong with it than before."""
+
+    def __init__(self, problems: list[tuple[str, str]]):
+        super().__init__("The server doesn't accept this value.")
+        # The name of each problem, and its place in the form
+        self.problems = problems
+
+
 class LoginNeeded(ServerProblem):
     """Only people who are logged in can do this."""
 
@@ -117,11 +126,20 @@ async def ask(function: Callable[..., Awaitable[T]], *args: Any, **kwargs: Any) 
     except DSpaceSessionExpiredError as error:
         raise LoginEnded(explain(error)) from error
     except DSpaceApiError as error:
+        if error.dspace_error.status == 422 and (problems := problems_in(error.dspace_error.message)):
+            raise Refused(problems) from error
         # The server answers 403 and not 401 to someone who is logged in and still may not
         problem = LoginNeeded if error.dspace_error.status == 401 else ServerProblem
         raise problem(explain(error)) from error
     except Exception as error:
         raise ServerProblem(explain(error)) from error
+
+
+def problems_in(message: str | None) -> list[tuple[str, str]]:
+    """What the server says that would be wrong with an item, each with its place in the form."""
+    # dspace-client keeps the start of the answer, so a long one is not JSON any more
+    found = re.findall(r'"message": ?"(error\.validation[^"]*)", ?"paths": ?\[([^\]]*)', message or "")
+    return [(name, path) for name, paths in found for path in re.findall(r'"([^"]*)"', paths)]
 
 
 def explain(error: Exception) -> str:

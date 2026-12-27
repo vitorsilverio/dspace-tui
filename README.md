@@ -37,8 +37,9 @@ app asks for one and shows the servers that you used before.
 - **Communities:** the whole tree, with the recent submissions of each community and collection. Press `f` to search inside
   one.
 - **Your account:** press `l` to log in with a password, LDAP, or in the browser through Shibboleth, OpenID Connect, ORCID or
-  SAML. You then see what your groups may see, and what you may do in the site. Administrators can also use the whole app as
-  someone else, to see what that person sees, when the server allows it.
+  SAML. You then see what your groups may see, and what you may do in the site. Change your name and your password, and
+  choose the communities and collections that send you an email when there is something new. Administrators can also use the
+  whole app as someone else, to see what that person sees, when the server allows it.
 - **My DSpace:** after the login, your submissions, whether they are not sent, in review or in the repository, and the
   reviews that you can do. Press `a` to start a submission, or `i` to start one from a file, such as BibTeX, or from
   another service, such as Crossref. The form has the fields that the collection asks for, with the people of the repository
@@ -47,9 +48,10 @@ app asks for one and shows the servers that you used before.
   choose the reviewer. It depends on what the step of the workflow lets you do.
 - **Waiting submissions:** administrators see how long each one waits and who has it. They can give the reviews to someone
   else, send back or delete many at once, let a group follow a submission, and save the list for a spreadsheet.
-- **Items:** what they are about, all their metadata, and their files, to download.
+- **Items:** what they are about, all their metadata, and their files, to download, or to ask for when they are closed.
 - **Content administration:** press `e` on an item, a collection or a community to edit its metadata, files and permissions,
-  to move, hide, withdraw or delete it, or to create something in it. You only see what the server lets you do.
+  to open an item in the form of a submission, to move, hide, withdraw or delete it, or to create something in it. You only
+  see what the server lets you do.
 - **Versions and relations:** start a new version of an item and say what is different in it, relate it to people and projects,
   and show it in other collections. Give a collection a logo, and what its new items start with.
 - **Metadata check-up:** what is missing in the items, and the spaces, accents, dates and numbers that are wrong. See each
@@ -114,7 +116,7 @@ The footer shows the other keys of each screen, and the mouse works too.
 | 0.13.1 | Metadata in several languages: an edit no longer changes the value of another language in DSpace 10, and keeps who can see a restricted value |
 | 0.14.0 | Acting as someone else, browsing from A to Z, connecting a profile with ORCID, and the submission fields that were missing |
 | 0.15.0 | The rest of the administration: texts of the site, who sees each value, supervision of submissions, access to many items and exports of searches |
-| 0.16.0 | The rest of what each person does: account, emails about what is new, copies of closed files and feedback |
+| 0.16.0 | What readers have: their own account, emails about what is new, and copies of closed files. Items open in the form of a submission |
 | 1.0.0 | Everything that the web interface does that makes sense in a terminal |
 
 [This page](https://vitorsilverio.github.io/dspace-tui/compared/) compares the app with the web interface, part by part.

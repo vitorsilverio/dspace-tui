@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from dataclasses import field
 from typing import Any
 from urllib.parse import parse_qs
+from urllib.parse import unquote
 
 
 def value(text: str, place: int = 0) -> dict:
@@ -113,11 +114,13 @@ class Depositing:
     asked: list[tuple[str, str]] = field(default_factory=list)
     # How many times the server still mixes up the forms
     mixed_up: int = 0
+    # The ways to edit an item with a form, which only DSpace 10 has
+    modes: list[str] = field(default_factory=list)
 
-    def add(self, number: int, kind: str = "workspaceitem", **metadata: str) -> dict:
+    def add(self, number: int | str, kind: str = "workspaceitem", **metadata: str) -> dict:
         """A submission. ``dc_title`` is its title."""
         content = {name.replace("_", "."): [value(text)] for name, text in metadata.items()}
-        ready = kind == "workflowitem"
+        ready = kind != "workspaceitem"
         self.submissions[kind, number] = {
             "id": number,
             "type": kind,
@@ -163,6 +166,10 @@ class Depositing:
             if submission := self.submissions.get((kind, number)):
                 return self.change(method, submission, part, body)
             return 404, b""
+        if self.modes and path == "core/edititems/search/findModesById":
+            return a_list("edititemmodes", [{"id": name, "name": name, "label": None} for name in self.modes])
+        if found := re.fullmatch(r"core/edititems/([\w-]+:\w+)(/\w+)?", unquote(path)):
+            return self.change(method, self.submissions["edititem", found[1]], found[2], body)
         if found := re.fullmatch(r"workflow/(\w+)s/(\d+)(/\w+)?", path):
             return self.review(method, (found[1], int(found[2])), found[3], body)
         if found := re.fullmatch(r"integration/externalsources/(\w+)/entries", path):
@@ -268,6 +275,10 @@ class Depositing:
             name = re.search(rb'filename="([^"]+)"', body)[1].decode()
             sections["upload"]["files"].append(self.a_file(name))
         if method == "PATCH":
+            if any(" " in str(patch.get("value")) for patch in json.loads(body) if patch["path"].endswith("/url")):
+                old = {"message": "error.validation.required", "paths": ["/sections/describe/dc.title"]}
+                new = {"message": "error.validation.custom-url.invalid-characters", "paths": ["/sections/page/url"]}
+                return 422, [old, new]
             for patch in json.loads(body):
                 self.patch(sections, patch["path"].split("/")[2:], patch["op"], patch.get("value"))
             if address := sections.get("cc", {}).get("uri"):
@@ -284,6 +295,8 @@ class Depositing:
             target = target[int(name)] if isinstance(target, list) else target.setdefault(name, new_one)
         if last == "-":
             target += new
+        elif last == "redirected-urls" and operation == "add":
+            target.setdefault(last, []).append(new)
         elif operation == "remove":
             del target[int(last) if isinstance(target, list) else last]
         else:

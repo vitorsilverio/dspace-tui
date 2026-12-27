@@ -39,7 +39,9 @@ from dspace_tui import fields
 from dspace_tui import grouped
 from dspace_tui import notify
 from dspace_tui import objects
+from dspace_tui import special
 from dspace_tui.commons import choose_license
+from dspace_tui.connection import Refused
 from dspace_tui.connection import ServerProblem
 from dspace_tui.connection import Upload
 from dspace_tui.connection import every
@@ -88,9 +90,15 @@ PROBLEMS = {
     # Before DSpace 8
     "error.validation.license.notgranted": "You have to grant it",
     "error.validation.cclicense.required": "Missing",
+    "error.validation.notRepeatable": "Only one value fits here",
     "error.validation.regex": "It doesn't have the right form",
     "error.validation.pattern": "It doesn't have the right form",
+    "error.validation.custom-url.empty": "Missing",
+    "error.validation.custom-url.invalid-characters": "It can only have letters, digits, - and _",
+    "error.validation.custom-url.conflict": "Another item has it",
 }
+PHASES = {"workspaceitem": "submission", "workflowitem": "workflow", "edititem": "edit"}
+TITLES = {"submission": "Submission", "workflow": "Edit", "edit": "Edit"}
 CONDITIONS = {
     "openaccess": "Everyone",
     "embargo": "Everyone, from a day on",
@@ -99,8 +107,15 @@ CONDITIONS = {
 }
 
 
+def problem_name(message: str) -> str:
+    return PROBLEMS.get(message) or objects.readable(message.removeprefix("error.validation."))
+
+
 class SubmissionScreen(ServerScreen):
-    """A submission that is not finished, or one in the review that the reviewer may edit. Each change is saved."""
+    """A submission that is not finished, one that a reviewer may edit, or an item that is in the repository.
+
+    Each change is saved at once.
+    """
 
     AUTO_FOCUS = "#form"
     BINDINGS = [
@@ -113,8 +128,9 @@ class SubmissionScreen(ServerScreen):
         *QUIET,
     ]
 
-    def __init__(self, submission: Submission):
+    def __init__(self, submission: Submission, tab: str = "mine"):
         super().__init__()
+        self.tab = tab
         self.submission = submission
         self.steps: list[SubmissionSection] = []
         self.forms: dict[str, SubmissionForm] = {}
@@ -132,10 +148,10 @@ class SubmissionScreen(ServerScreen):
 
     @property
     def phase(self) -> str:
-        return "submission" if self.submission.type == "workspaceitem" else "workflow"
+        return PHASES[self.submission.type]
 
     def compose(self) -> ComposeResult:
-        yield TopBar("mine")
+        yield TopBar(self.tab)
         with Horizontal():
             yield FormList(id="form", classes="box")
             with Vertical(classes="side"):
@@ -144,7 +160,7 @@ class SubmissionScreen(ServerScreen):
         yield Footer()
 
     def on_mount(self) -> None:
-        self.query_one("#form").border_title = "Submission" if self.phase == "submission" else "Edit"
+        self.query_one("#form").border_title = TITLES[self.phase]
         self.query_one("#state").border_title = "State"
         self.query_one("#help").border_title = "Help"
         self.action_reload()
@@ -189,7 +205,8 @@ class SubmissionScreen(ServerScreen):
         await self.read_levels()
         if any(step.sectionType == "coarnotify" for step in steps):
             self.services = await self.find_services()
-        history = objects.values(item, "dc.description.provenance")
+        # An item in the repository keeps it, and nobody waits for a change any more
+        history = objects.values(item, "dc.description.provenance") if self.phase != "edit" else []
         # DSpace only writes down there why a reviewer sent it back
         reason = history[-1].partition("reason: ")[2] if history and "Rejected by" in history[-1] else ""
         reason = re.sub(r" on \d{4}-\d\d-\d\dT\S+ \(GMT\)$", "", reason)
@@ -198,9 +215,11 @@ class SubmissionScreen(ServerScreen):
     async def read_levels(self) -> None:
         self.levels = await levels_seen(self.client, self.item) if self.settings else {}
 
-    async def get(self, number: int) -> Submission:
+    async def get(self, number: int | str) -> Submission:
         """The submission as it is now."""
         client = self.client
+        if self.phase == "edit":
+            return await client.get_edit_item(*number.split(":"))
         return await (client.get_submission if self.phase == "submission" else client.get_workflow_item)(number)
 
     async def find_form(self, name: str) -> SubmissionForm:
@@ -265,12 +284,62 @@ class SubmissionScreen(ServerScreen):
                 return [heading, *(Row("Has almost the same title", name) for name in names)] if names else []
             case "coarnotify":
                 return [heading, *self.request_rows(content or {}, can_change)] if self.services else []
+            case "custom-url":
+                return [heading, *self.address_rows(step, content or {}, can_change)]
+            case "opfPolicy" | "sherpaPolicy":
+                return [heading, *self.policy_rows(step, content or {}, can_change)]
             case "identifiers":
                 found = (content or {}).get("identifiers") or []
                 values = [(entry.get("identifierType"), entry.get("value")) for entry in found]
                 rows = [Row(objects.one_line(kind).upper(), objects.one_line(value)) for kind, value in values if value]
                 return [heading, *rows] if rows else []
         return [heading, Row(ON_THE_WEB, "" if not content else "Has something")] if step.mandatory or content else []
+
+    def address_rows(self, step: SubmissionSection, content: dict, can_change: bool) -> list[Row]:
+        path = f"/sections/{step.id}"
+        page = special.page_address(self.client.api_info.dspaceUI, objects.kind(self.item), "")
+
+        async def send(new: str) -> None:
+            if patches := special.address_patches(path, content, new, self.phase == "edit"):
+                await self.save(self.client.patch_submission, patches)
+
+        def edit() -> None:
+            self.app.push_screen(special.address_form(content, page, send))
+
+        def forget(place: int) -> None:
+            patch = MetadataPatch(op=PatchOperation.REMOVE, path=f"{path}/{special.OLD}/{place}")
+            self.change(self.client.patch_submission, [patch])
+
+        now = objects.one_line(content.get("url"))
+        old = [objects.one_line(one) for one in content.get(special.OLD) or []]
+        return [
+            Row(
+                "Last part of the address",
+                now,
+                help=f"{page}{now}" if now else "People find the item in an address that is easy to remember.",
+                problem=self.problem(f"{path}/url"),
+                open=edit if can_change else None,
+            ),
+            *(
+                Row(
+                    "An old one",
+                    one,
+                    help=f"{page}{one}\n\nIt goes to the new address. Press del to let it go.",
+                    delete=(lambda place=place: forget(place)) if can_change else None,
+                )
+                for place, one in enumerate(old)
+            ),
+        ]
+
+    def policy_rows(self, step: SubmissionSection, content: dict, can_change: bool) -> list[Row]:
+        patch = MetadataPatch(op=PatchOperation.REMOVE, path=f"/sections/{step.id}/retrievalTime")
+        again = Row(
+            "Ask again",
+            f"Last time on {str(content['retrievalTime'])[:10]}" if content.get("retrievalTime") else " ",
+            help="Ask Open Policy Finder again, after the publisher changed something.",
+            open=lambda: self.change(self.client.patch_submission, [patch]),
+        )
+        return [*special.policy_rows(content), *([again] if can_change and content else [])]
 
     def commons_row(self, content: dict, can_change: bool) -> Row:
         address, name = content.get("uri"), objects.one_line(content.get("rights"))
@@ -295,7 +364,7 @@ class SubmissionScreen(ServerScreen):
         """What the server says that is wrong with a part of the submission."""
         for error in self.submission.errors:
             if any(found == path or found.startswith(f"{path}/") and path.count("/") > 2 for found in error.paths):
-                return PROBLEMS.get(error.message) or objects.readable(error.message.removeprefix("error.validation."))
+                return problem_name(error.message)
         return ""
 
     def field_rows(self, step: SubmissionSection, content: dict, can_change: bool) -> list[Row]:
@@ -430,7 +499,11 @@ class SubmissionScreen(ServerScreen):
     def show_state(self) -> None:
         missing = sum(len(error.paths) or 1 for error in self.submission.errors)
         lines = [Content.styled(objects.title(self.collection), "$text-secondary")]
-        if self.phase == "workflow":
+        if self.phase == "edit":
+            lines.append(Content("In the repository. What you change is saved at once, and everyone sees it."))
+            if missing:
+                lines.append(Content.styled("○ Something is missing. It is marked with ✕", "$text-warning"))
+        elif self.phase == "workflow":
             lines.append(Content("In the review. What you change is saved at once."))
         elif missing:
             things = "1 thing is missing" if missing == 1 else f"{missing} things are missing"
@@ -519,7 +592,13 @@ class SubmissionScreen(ServerScreen):
     async def save(self, function: Callable[..., Awaitable[Submission]], *args: Any) -> None:
         """Do one change, after the ones before it."""
         async with self.saving:
-            self.submission = await self.app.change(function, self.submission, *args)
+            try:
+                self.submission = await self.app.change(function, self.submission, *args)
+            except Refused as refused:
+                # It also says what was wrong before
+                old = {(error.message, path) for error in self.submission.errors for path in error.paths}
+                new = dict.fromkeys(problem_name(name) for name, path in refused.problems if (name, path) not in old)
+                raise ServerProblem(". ".join(new) or str(refused)) from refused
             if self.settings:
                 await self.app.ask(self.read_levels)
         self.show()
@@ -541,17 +620,23 @@ class SubmissionScreen(ServerScreen):
             self.edit_items(step, field, values)
             return
 
+        inside = self.fields_inside(step, field)
+        values, others = (values, {}) if inside else fields.one_of(field, values)
+
         async def send(new: fields.Values) -> None:
             content = self.submission.sections.get(step.id) or {}
+            if others:
+                new = {name: [*new.get(name, []), *others.get(name, [])] for name in {**new, **others}}
             patches = self.restricting(patches_of(f"/sections/{step.id}", content, new), content)
             if patches:
                 await self.save(self.client.patch_submission, patches)
 
-        if inside := self.fields_inside(step, field):
+        if inside:
             entries = grouped.entries_of(field, inside, self.submission.sections.get(step.id) or {})
             self.app.push_screen(grouped.GroupEditor(field, inside, entries, send))
         else:
-            self.app.push_screen(fields.editor(field, values, send))
+            note = "The other values stay as they are." if others else ""
+            self.app.push_screen(fields.editor(field, values, send, note))
 
     def edit_items(self, step: SubmissionSection, field: FormField, values: fields.Values) -> None:
         """A field whose values can be other items."""

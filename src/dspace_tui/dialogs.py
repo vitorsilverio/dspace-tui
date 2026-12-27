@@ -54,7 +54,7 @@ class Choice(ModalScreen[str | None]):
 
 
 class Question(ModalScreen[bool]):
-    """Whether to do something that can't be undone."""
+    """Whether to do something that can't be undone. Without a yes, it is only a text to read."""
 
     BINDINGS = [
         Binding("escape", "dismiss(False)", "Back"),
@@ -62,7 +62,7 @@ class Question(ModalScreen[bool]):
         Binding("pagedown", "read(1)", "Down", priority=True),
     ]
 
-    def __init__(self, title: str, text: str, yes: str, loses_something: bool = False):
+    def __init__(self, title: str, text: str, yes: str = "", loses_something: bool = False):
         super().__init__()
         self.title_text = title
         self.text = text
@@ -74,7 +74,7 @@ class Question(ModalScreen[bool]):
             dialog.border_title = Content(self.title_text)
             with VerticalScroll(id="text", can_focus=False):
                 yield Static(self.text, markup=False)
-            yield OptionList(Content(self.yes), "Cancel", classes="box")
+            yield OptionList(*([Content(self.yes), "Cancel"] if self.yes else ["Close"]), classes="box")
         yield Footer()
 
     def on_mount(self) -> None:
@@ -92,7 +92,7 @@ class Question(ModalScreen[bool]):
         text.scroll_relative(y=pages * (text.size.height - 1), animate=False)
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
-        self.dismiss(event.option_index == 0)
+        self.dismiss(bool(self.yes) and event.option_index == 0)
 
 
 class Editor(ModalScreen[bool]):
@@ -351,6 +351,8 @@ class Box:
     required: bool = False
     # The path of a file of this computer
     is_file: bool = False
+    # Nobody should read it from the screen
+    is_secret: bool = False
 
 
 class Form(Editor):
@@ -374,7 +376,14 @@ class Form(Editor):
                 widget = Select(options, allow_blank=False, value=box.value, id=name, classes="box")
             else:
                 hint = "Its path, or press ctrl+o to choose it" if box.is_file else box.hint
-                widget = Input(box.value, placeholder=hint, id=name, classes="box", select_on_focus=False)
+                widget = Input(
+                    box.value,
+                    placeholder=hint,
+                    id=name,
+                    classes="box",
+                    select_on_focus=False,
+                    password=box.is_secret,
+                )
             widget.border_title = Content(box.label)
             yield widget
 
@@ -405,7 +414,11 @@ class Form(Editor):
     @property
     def written(self) -> dict[str, Any]:
         found = {name: self.query_one(f"#{name}").value for name in self.boxes}
-        return {name: value.strip() if isinstance(value, str) else value for name, value in found.items()}
+        # The spaces of a password are part of it
+        return {
+            name: value.strip() if isinstance(value, str) and not self.boxes[name].is_secret else value
+            for name, value in found.items()
+        }
 
     @property
     def changed(self) -> bool:

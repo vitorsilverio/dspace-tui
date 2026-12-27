@@ -30,6 +30,7 @@ from linking import Linking
 from managing import TOP
 from managing import Managing
 from queuing import Queue
+from reading import Reading
 from running import Running
 
 from dspace_tui.app import DSpaceTui
@@ -102,6 +103,7 @@ class FakeDSpace:
     integrating: Integrating = field(default_factory=Integrating)
     queue: Queue = field(default_factory=Queue)
     linking: Linking = field(default_factory=Linking)
+    reading: Reading = field(default_factory=Reading)
     # Lets a test see the app while the server is still thinking
     ready: threading.Event = field(default_factory=threading.Event)
 
@@ -289,7 +291,7 @@ def server() -> Iterator[FakeDSpace]:
             path, _, query = self.path.partition("?")
             fake.behalf.append((method, path, self.headers.get("X-On-Behalf-Of")))
             fake.ready.wait(5)
-            if not self.logged_in:
+            if not self.logged_in and not path.startswith("/server/api/tools/"):
                 self.answer(401, ERROR)
             elif path in fake.broken:
                 self.answer(500, {**ERROR, "status": 500, "error": "Broken", "message": "It broke"})
@@ -297,7 +299,7 @@ def server() -> Iterator[FakeDSpace]:
                 what = (method, path, parse_qs(query), body)
                 fake.queue.acting_as = self.headers.get("X-On-Behalf-Of")
                 parts = (
-                    *(fake.queue, fake.linking, fake.integrating, fake.running),
+                    *(fake.queue, fake.reading, fake.linking, fake.integrating, fake.running),
                     *(fake.administering, fake.depositing, fake.managing),
                 )
                 self.answer(*next(filter(None, (part.answer(*what) for part in parts)), (404, b"")))
@@ -319,6 +321,7 @@ def server() -> Iterator[FakeDSpace]:
                 fake.ready.wait(5)
             status, body, *headers = (
                 fake.queue.answer("GET", path, parse_qs(query), b"")
+                or fake.reading.answer("GET", path, parse_qs(query), b"")
                 or fake.linking.answer("GET", path, parse_qs(query), b"")
                 or fake.integrating.answer("GET", path, parse_qs(query), b"")
                 or fake.running.answer("GET", path, parse_qs(query), b"")
@@ -548,6 +551,15 @@ class Terminal:
     @property
     def notices(self) -> list[str]:
         return [notice.message for notice in self.app._notifications]
+
+
+@pytest.fixture
+def reader(server) -> Reading:
+    """The simulated server with what it has for its readers."""
+    kinds = ("communities", "collections")
+    places = [server.replies[f"/server/api/core/{kind}"][1]["_embedded"][kind] for kind in kinds]
+    server.reading.start(server.replies["/server/api/eperson/epersons/jane"][1], sum(places, []))
+    return server.reading
 
 
 @pytest.fixture

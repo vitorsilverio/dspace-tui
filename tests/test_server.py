@@ -13,6 +13,7 @@ from dspace import DSpaceApiError
 from dspace import DSpaceClient
 from dspace import Metadata
 from dspace import MetadataPatch
+from dspace import PatchOperation
 from dspace import PolicyAction
 from dspace import SearchFilter
 from dspace.content import CollectionAction
@@ -1762,3 +1763,154 @@ async def test_who_sees_the_values_of_a_submission(terminal, admin, studies, dep
         await here.point("OptionList", "Everyone")
         await here.press("enter")
         assert saved() == [("ana@example.org.br", 0)]
+
+
+async def test_edits_an_item_with_the_form(terminal, admin, studies):
+    needs_dspace_10(admin)
+    both = {"dc.title": ("Tides", "Marés"), "dc.subject": ("sea", "mar")}
+    metadata = {
+        name: [{"value": text, "language": language} for text, language in zip(texts, ("en", "pt_BR"), strict=True)]
+        for name, texts in both.items()
+    }
+    item = admin.create_item({**metadata, "dc.date.issued": "2020", "dc.type": "Article"}, studies[None])
+    admin.upload_bitstream(admin.create_bundle(item), b"words", name="tides.txt")
+
+    def saved(name: str) -> list[tuple[str, str]]:
+        path = f"api/core/items/{item.uuid}?projection=allLanguages"
+        found = admin._request("GET", path).json()["metadata"].get(name, [])
+        return [(value["value"], value["language"]) for value in found]
+
+    async with terminal(SERVER) as here:
+        await log_in(here, "admin@example.org", "admin")
+        here.app.open_item(item)
+        await here.settle()
+        await here.press("e")
+        await here.point("OptionList", "Edit it with the form")
+        await here.press("enter")
+        assert "In the repository. What you" in here.text
+        assert "tides.txt" in here.text and "Send" not in here.text
+        # The form has room for one title, and the item has two
+        await fill_in(here, "Title", " of the south")
+        assert saved("dc.title") == [("Tides of the south", "en"), ("Marés", "pt_BR")]
+        await here.point("#form", "Subject")
+        await here.press("enter")
+        here.app.screen.query_one("TextArea").text = "sea\nmares"
+        await here.press("ctrl+s")
+        assert saved("dc.subject") == [("sea", "en"), ("mares", "pt_BR")]
+        await here.point("#form", "Title")
+        await here.press("enter")
+        here.app.screen.query_one("Input").value = ""
+        await here.press("ctrl+s", "escape")
+        assert "Tides of the south" not in here.text
+
+
+async def test_the_address_of_a_page(terminal, admin, studies):
+    needs_dspace_10(admin)
+    names = {"dc.title": "Moon, Ana", "person.familyName": "Moon", "person.givenName": "Ana"}
+    people = [admin.create_item({**names, "dspace.entity.type": "Person"}, studies["Person"]) for _ in range(2)]
+    taken = f"ana-{people[0].uuid[:8]}"
+    admin.update_item_metadata(
+        people[0], [MetadataPatch(op=PatchOperation.ADD, path="/metadata/dspace.customurl", value=[{"value": taken}])]
+    )
+    async with terminal(SERVER) as here:
+        await log_in(here, "admin@example.org", "admin")
+        await here.app.push_screen(SubmissionScreen(admin.get_edit_item(people[1], "FULL")))
+        await here.settle()
+
+        async def write(last: str) -> None:
+            await here.point("#form", "Last part")
+            await here.press("enter")
+            await fill_boxes(here, last=last)
+
+        await write("ana moon?")
+        assert "It can only have letters" in here.text
+        await fill_boxes(here, last=taken)
+        assert "Another item has it" in here.text
+        await fill_boxes(here, last=f"{taken}-2")
+        assert f"{taken}-2" in here.text
+        await write(f"{taken}-3")
+        assert admin.find_item_by_custom_url(f"{taken}-2").uuid == people[1].uuid
+        await here.point("#form", "An old one")
+        await here.press("delete")
+        assert "An old one" not in here.text
+        await write("")
+        assert taken not in here.text
+
+
+async def test_what_the_publisher_allows(terminal, admin, studies):
+    submission = admin.create_submission(studies[None])
+    async with terminal(SERVER, size=(140, 60)) as here:
+        await log_in(here, "admin@example.org", "admin")
+        await here.app.push_screen(SubmissionScreen(submission))
+        await here.settle()
+        assert "Policies of the publisher" in here.text and "It needs the ISSN" in here.text
+        admin.fill_submission(submission, {"dc.identifier.issn": "1234-5679"})
+        await here.press("r")
+        assert "Journal of Tides" in here.text
+        assert "After 12 months · Institutional Repository and 1 more" in here.text
+        assert "At once · Preprint Repository" in here.text
+        await here.point("#form", "Accepted version")
+        assert "CC BY-NC" in here.text and "Rules for authors" in here.text
+        await here.point("#form", "Ask again")
+        await here.press("enter")
+        assert not here.notices and "Journal of Tides" in here.text
+
+
+async def test_your_own_account(terminal, admin):
+    community = admin.create_community({"dc.title": "Watched"})
+    person = admin.create_eperson("zuri@example.org", "Zuri", "Tester")
+    admin.change_password(person, "Reader-password-1")
+    try:
+        async with terminal(SERVER) as here:
+            await log_in(here, "zuri@example.org", "Reader-password-1")
+            await here.press("3")
+            here.app.screen.start(here.app.screen.watch_it(community))
+            await here.settle()
+            await fill_boxes(here, WEEKLY=True)
+            here.app.open_account()
+            await here.settle()
+            assert "Every week" in here.text and "Watched" in here.text
+            await here.point("#form", "First name")
+            await here.press("enter")
+            await fill_boxes(here, first="Zuriel", phone="555", language="pt-BR")
+            assert "● Zuriel Tester" in here.text and "Português do Brasil" in here.text
+            await here.press("p")
+            await fill_boxes(here, current="wrong", new="Another-password-1", again="Another-password-1")
+            assert "The current password is another one" in here.text
+            await fill_boxes(here, current="Reader-password-1")
+            assert "You have a new password." in here.notices
+            # The login goes on
+            await here.point("#form", "User agreement")
+            await here.press("enter", "up", "enter")
+            assert "Accepted" in here.text and "Not accepted" not in here.text
+            await here.point("#form", "Watched")
+            await here.press("delete", "enter")
+            assert "Every week" not in here.text
+        with DSpaceClient(SERVER) as client:
+            client.login("zuri@example.org", "Another-password-1")
+            person = client.get_current_user()
+            assert "Zuriel" in person.name
+            assert person.metadata["dspace.agreements.end-user"][0].value == "true"
+    finally:
+        admin.delete_eperson(person)
+        admin.delete_community(community)
+
+
+async def test_asks_for_a_copy_and_writes_to_the_repository(terminal, admin, studies):
+    item = admin.create_item({"dc.title": "Closed tides"}, studies[None])
+    file = admin.upload_bitstream(admin.create_bundle(item), b"words", name="closed.txt")
+    for policy in admin.get_resource_policies(file).objects:
+        admin.delete_resource_policy(policy)
+    async with terminal(SERVER) as here:
+        here.app.open_item(item)
+        await here.settle()
+        assert "Enter asks for a copy" in here.text
+        await here.press("enter")
+        await fill_boxes(here, name="Ann", email="ann@example.org")
+        assert here.notices == ["The request is on its way. The answer comes by email."]
+        await here.press("escape", "i")
+        await here.point("OptionList", "Write to the repository")
+        await here.press("enter")
+        here.app.screen.query_one("TextArea").text = "Hello"
+        await fill_boxes(here, email="ann@example.org")
+        assert "Your message is on its way." in here.notices

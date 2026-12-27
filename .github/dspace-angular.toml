@@ -83,7 +83,7 @@ signs = [
 
 [[function]]
 name = "Ask for a copy of a file that is closed"
-version = "0.16.0"
+where = "enter, on a file of an item"
 signs = [
     "page /items/:id/request-a-copy", "permission canRequestACopy", "folder item-page/bitstreams",
     "folder item-page/bitstreams/request-a-copy",
@@ -119,7 +119,7 @@ signs = ["permission loginOnBehalfOf", "folder shared/impersonate-navbar"]
 
 [[function]]
 name = "Change your name, phone, language and password"
-version = "0.16.0"
+where = "l > Your account"
 signs = [
     "page /profile", "permission canChangePassword", "folder profile-page", "folder profile-page/profile-page-metadata-form",
     "folder profile-page/profile-page-security-form",
@@ -143,7 +143,7 @@ signs = [
 
 [[function]]
 name = "Emails about what is new in a community or a collection"
-version = "0.16.0"
+where = "w, in the tree, and l > Your account"
 signs = [
     "page /subscriptions", "menu comcol-subscribe.menu.ts", "permission canSubscribeDso", "folder subscriptions-page",
     "folder shared/subscriptions",
@@ -151,12 +151,12 @@ signs = [
 
 [[function]]
 name = "Send a message to who takes care of the repository"
-version = "0.16.0"
+where = "i, on the home page"
 signs = ["page /info/feedback", "permission canSendFeedback", "folder info/feedback"]
 
 [[function]]
 name = "Read the privacy statement and the user agreement, and accept it"
-version = "0.16.0"
+where = "i, on the home page"
 signs = [
     "page /info", "page /info/privacy", "page /info/end-user-agreement", "folder info", "folder info/privacy",
     "folder info/end-user-agreement",
@@ -191,7 +191,7 @@ signs = ["step collection"]
 
 [[function]]
 name = "Choose the address of an item, and see the policy of a journal, in a submission"
-version = "0.16.0"
+where = "My DSpace"
 signs = ["step custom-url", "step opfPolicy", "folder item-page/simple/custom-url-conflict-error"]
 
 [[function]]
@@ -270,7 +270,7 @@ signs = ["folder item-page/edit-item-page/edit-metadata-security"]
 
 [[function]]
 name = "Edit an item with the form of a submission"
-version = "0.16.0"
+where = "e, on the item"
 signs = [
     "page /edit-items", "page /edit-items/:id", "menu edit-item-details.menu.ts", "menu ${editMode.name}", "folder edit-item",
 ]

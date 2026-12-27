@@ -22,6 +22,20 @@ key that you may not use is not there.
 In repositories that have them, **[Your researcher profile](integrations.md#your-researcher-profile)** is there too, with what
 goes from it to ORCID.
 
+## Change your account
+![An account to change](me.png)
+
+Press `l` and choose **Your account**. Press `enter` on your name, your phone or the language of the emails to change it, and
+`p` for a new password. The password is only there when it is one of the repository, and not of your institution. Only an
+administrator changes the email.
+
+The **user agreement** is there too, to read and to accept.
+
+## Emails about what is new
+The repository can send you an email with the new items of a community or a collection. Press `w` on it in the tree, and choose
+every day, every week or every month. **Your account** has the list of what you watch, where `enter` changes how often and `del`
+stops the emails.
+
 ## Act as someone else
 Administrators can use the app as another person, to see what that person sees, to test or to do something for them. Press `l`
 and choose **Act as someone else**, or press `o` in the page of the person, in **Administration > People**.

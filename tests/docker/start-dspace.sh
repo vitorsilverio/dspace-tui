@@ -1,8 +1,11 @@
 #!/bin/bash
 set -e
 cd /dspace/config
-# Turns on what DSpace ships in comments: the steps for COAR Notify and Creative Commons in a submission
-sed -i '/submission-process name="traditional"/,/<\/submission-process>/ s#<!-- *\(<step id="\(coarnotify\|cclicense\)"/>\) *-->#\1#' item-submission.xml
+# Turns on what DSpace ships in comments: the steps for COAR Notify, for Creative Commons and for what the publisher allows,
+# which had another name before DSpace 10, and the one for the address of the page of a person
+steps='coarnotify\|cclicense\|opfPolicies\|sherpaPolicies\|custom-url'
+sed -i "/submission-process name=\"\(traditional\|Person\|admin-person-edit\)\"/,/<\/submission-process>/ \
+  s#<!-- *\(<step id=\"\($steps\)\"/>\) *-->#\1#" item-submission.xml
 if [ ! -f /tmp/configured ]; then
   # Items only get a DOI when someone asks for it. Nothing sends them to DataCite
   sed -i '/<\/beans>/d' spring/api/identifier-service.xml
@@ -21,6 +24,10 @@ if [ ! -f /tmp/configured ]; then
   </bean>
 </beans>
 XML
+  # Looks for the ISSN where the form of a submission has it, as newer versions do
+  if [ -f spring/api/sherpa.xml ] && ! grep -q dc.identifier.issn spring/api/sherpa.xml; then
+    sed -i 's#<value>creativeworkseries.issn</value>#&<value>dc.identifier.issn</value>#' spring/api/sherpa.xml
+  fi
   # Fills the ORCID queue when an item changes, which DSpace 7 to 9 don't do by default
   sed -i '/^event.dispatcher.default.consumers/{/orcidqueue/!s/$/, orcidqueue/}' dspace.cfg
   # Lets the REST API run the script that looks for suggestions, which is only for the command line. DSpace 7 has none

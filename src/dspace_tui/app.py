@@ -5,7 +5,9 @@ import shutil
 import tempfile
 from collections.abc import Awaitable
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from typing import TypeVar
@@ -22,6 +24,7 @@ from textual.signal import Signal
 from textual.theme import Theme
 from textual.widget import Widget
 
+from dspace_tui import objects
 from dspace_tui.account import AccountScreen
 from dspace_tui.account import LoginScreen
 from dspace_tui.admin import AdminScreen
@@ -41,6 +44,7 @@ from dspace_tui.home import HomeScreen
 from dspace_tui.item import ItemScreen
 from dspace_tui.item import downloads_folder
 from dspace_tui.item import free_path
+from dspace_tui.me import MeScreen
 from dspace_tui.mine import MyDSpaceScreen
 from dspace_tui.motion import Skeleton
 from dspace_tui.people import PersonScreen
@@ -106,6 +110,8 @@ class DSpaceTui(App[None]):
 
     # How many answers of the server are on their way
     asking: reactive[int] = reactive(0)
+    # How many times the person changed their name, which is at the top of every screen
+    renamed: reactive[int] = reactive(0)
 
     def __init__(self, server: str | None = None):
         super().__init__()
@@ -361,6 +367,16 @@ class DSpaceTui(App[None]):
 
     async def _find(self, **what) -> None:
         (await self.search_screen()).find(**what)
+
+    def open_account(self) -> None:
+        self.push_screen(MeScreen(self.tab))
+
+    async def read_name(self) -> None:
+        """The person may have another name now."""
+        with suppress(ServerProblem):
+            person = await self.ask(self.client.get_eperson, self.session.user)
+            self.session = replace(self.session, name=objects.one_line(person.name) or self.session.name)
+            self.renamed += 1
 
     def open_profile(self) -> None:
         self.push_screen(ProfileScreen(self.tab))

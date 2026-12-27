@@ -77,6 +77,18 @@ def values_of(field: FormField, section: dict) -> Values:
     }
 
 
+def one_of(field: FormField, values: Values) -> tuple[Values, Values]:
+    """The value for a field where only one fits, and the others.
+
+    An item can have more than the form expects, such as its title in another language. They stay as they are.
+    """
+    found = [(metadata, value) for metadata, some in values.items() for value in some]
+    if field.repeatable or len(found) < 2:
+        return values, {}
+    first = found[0][0]
+    return {first: values[first][:1]}, {**values, first: values[first][1:]}
+
+
 def lines_of(field: FormField, values: Values) -> list[str]:
     """Each value as a person reads it."""
     labels = {option.metadata: objects.one_line(option.label) for option in field.selectableMetadata}
@@ -88,15 +100,19 @@ def lines_of(field: FormField, values: Values) -> list[str]:
     ]
 
 
-def read(field: FormField, texts: Sequence[str], known: dict[str, Metadata]) -> Values:
-    """The values that a person wrote, one in each text. The known ones keep what else the server said of them."""
+def read(field: FormField, texts: Sequence[str], known: dict[str, Metadata], old: Sequence[Metadata] = ()) -> Values:
+    """The values that a person wrote, one in each text. The known ones keep what else the server said of them.
+
+    When there are as many as before, the ones with another text are in the language of the old ones.
+    """
     options = field.selectableMetadata
     language = field.languageCodes[0].get("code") if field.languageCodes else None
     values: Values = {option.metadata: [] for option in options}
     texts = [text.strip() for text in texts if text.strip()]
     if len(texts) > 1 and not field.repeatable:
         raise ValueError("Only one value fits here.")
-    for text in texts:
+    languages = [one.language for one in old] if len(old) == len(texts) else [language] * len(texts)
+    for text, language in zip(texts, languages, strict=True):
         metadata = options[0].metadata
         if len(options) > 1:
             label, colon, rest = text.partition(":")
@@ -137,7 +153,7 @@ class TextEditor(Editor):
     def __init__(self, field: FormField, values: Values, save: Save):
         self.field = field
         self.lines = lines_of(field, values)
-        found = [value for of_field in values.values() for value in of_field]
+        self.old = found = [value for of_field in values.values() for value in of_field]
         # What the server said of each value, by its text
         self.known = dict(zip(self.lines, found, strict=True))
         self.one_by_one = field.repeatable or len(field.selectableMetadata) > 1
@@ -199,7 +215,7 @@ class TextEditor(Editor):
             texts = re.split(rf"^{SEPARATOR}$", self.text, flags=re.MULTILINE)
         else:
             texts = [self.text]
-        await self.send(read(self.field, texts, self.known))
+        await self.send(read(self.field, texts, self.known, self.old))
 
     # Suggestions
 
@@ -383,8 +399,10 @@ def value_of(entry: VocabularyEntry) -> Metadata:
     return Metadata(value=entry.value, authority=authority, confidence=ACCEPTED if authority else None)
 
 
-def editor(field: FormField, values: Values, save: Save) -> Editor:
+def editor(field: FormField, values: Values, save: Save, note: str = "") -> Editor:
     """The way to fill in a field."""
+    if note:
+        field = field.model_copy(update={"hints": f"{field.hints or ''} {note}".strip()})
     options = field.selectableMetadata
     if (
         len(options) == 1
