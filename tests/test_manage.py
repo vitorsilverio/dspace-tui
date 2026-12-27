@@ -195,6 +195,29 @@ async def test_all_that_can_be_done_with_a_file(server, terminal, managed, folde
         assert "Delete it" not in here.text
 
 
+@pytest.mark.parametrize(("option", "name"), [("map.txt", "map.txt"), ("as it is now", "thesis.pdf")])
+async def test_puts_a_file_in_the_place_of_another(server, terminal, managed, tmp_path, option, name):
+    (tmp_path / "map.txt").write_text("a map")
+    async with terminal(server.url) as here:
+        await open_item(here)
+        await choose(here, "Files")
+        await here.press("enter")
+        # Not every server lets people do it
+        assert "Put a new file" not in here.text
+        managed.may.add("canReplaceBitstreamAdmin")
+        await here.press("escape", "enter")
+        await here.point("OptionList", "Put a new file in its place")
+        await here.press("enter")
+        here.app.screen.query_one("Input").value = str(tmp_path / "map.txt")
+        await here.press("enter")
+        await here.point("OptionList", option)
+        await here.press("enter")
+        assert here.notices == ["map.txt"]
+        files = managed.lists["core/bundles/ORIGINAL/bitstreams"]
+        assert [file["name"] for file in files] == [name, "data.csv"]
+        assert "core/bitstreams/file-1" not in managed.objects
+
+
 async def test_uploads_to_an_item_without_files(server, terminal, managed, tmp_path):
     (tmp_path / "map.txt").write_text("a map")
     managed.lists["core/items/item-25/bundles"].clear()

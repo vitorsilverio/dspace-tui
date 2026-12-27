@@ -124,6 +124,14 @@ class Managing:
         kind, _, rest = path.removeprefix("core/").partition("/")
         if path.startswith("authz/resourcepolicies"):
             return self.change_policy(method, path, query, sent)
+        if method == "PUT" and path.endswith("/content"):
+            old = self.objects.pop(f"core/bitstreams/{rest.split('/')[0]}")
+            name = re.search(r'filename="([^"]+)"', sent)[1] if query["replaceName"] == ["true"] else old["name"]
+            obj = self.new("bitstream", {"dc.title": [name]}) | {"sizeBytes": 10}
+            for found in self.lists.values():
+                if old in found:
+                    found[found.index(old)] = obj
+            return 200, self.put(f"core/bitstreams/{obj['uuid']}", obj)
         if method == "PATCH" and path in self.objects:
             for change in sent:
                 self.patch(path, change)

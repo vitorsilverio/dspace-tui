@@ -16,6 +16,7 @@ SCRIPTS = {
     "import": [("-z", "InputStream", False, "name of zip file")],
     "curate": [("-t", "String", False, "curation task name"), ("-h", "boolean", False, "help")],
     "bulk-access-control": [("-u", "String", True, "target"), ("-f", "InputStream", True, "file")],
+    "metadata-deletion": [("-m", "String", True, "metadata field name"), ("-l", "boolean", False, "lists them")],
     "object-deletion": [("-i", "String", True, "UUID or handle of the object to delete")],
     "harvest": [("-r", "boolean", False, "run"), ("-o", "boolean", False, "start over"), ("-c", "String", False, "to")],
 }

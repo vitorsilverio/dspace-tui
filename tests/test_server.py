@@ -18,6 +18,7 @@ from dspace.content import CollectionAction
 from dspace.dspace_objects import EndpointGroup
 
 from dspace_tui.details import NOTHING
+from dspace_tui.files import FilesScreen
 from dspace_tui.logo import change_logo
 from dspace_tui.mapping import MappedItemsScreen
 from dspace_tui.quality import EventsScreen
@@ -1533,3 +1534,64 @@ async def test_goes_through_the_lists(terminal):
         await here.point("OptionList", "Subject categories")
         await here.press("enter")
         assert "NATURAL SCIENCES" in here.text
+
+
+async def test_replaces_a_file(terminal, admin, studies, tmp_path):
+    (tmp_path / "new.txt").write_text("the new one")
+    item = admin.create_item({"dc.title": "A thesis with a wrong file"}, studies[None])
+    bundle = admin.create_bundle(item)
+    old = admin.upload_bitstream(bundle, b"old", name="old.txt", metadata={"dc.description": "The text"})
+    me = admin.get_current_user()
+    if not admin.get_authorizations_of_objects([old], me, ["canReplaceBitstreamAdmin"]).objects:
+        pytest.skip("Only DSpace 10 has it")
+    async with terminal(SERVER) as here:
+        await log_in(here, "admin@example.org", "admin")
+        await here.app.push_screen(FilesScreen(item, "communities"))
+        await here.settle()
+        await here.press("enter")
+        await here.point("OptionList", "Put a new file in its place")
+        await here.press("enter")
+        here.app.screen.query_one("Input").value = str(tmp_path / "new.txt")
+        await here.press("enter", "enter")
+        assert "new.txt" in here.text
+    [new] = admin.get_bundle_bitstreams(bundle).objects
+    assert (new.name, new.metadata["dc.description"][0].value) == ("new.txt", "The text")
+    assert new.uuid != old.uuid
+    assert admin.get_bitstream_content(new) == b"the new one"
+
+
+# The texts of the site
+
+
+@pytest.fixture
+def texts(admin):
+    """Takes out the ones that the test wrote."""
+    yield
+    [site] = admin.get_sites().objects
+    fields = [name for name in site.metadata if name in ("dc.rights", "dspace.cms.home-news")]
+    admin.update_site_metadata(site, [MetadataPatch(op="remove", path=f"/metadata/{name}") for name in fields])
+
+
+async def test_writes_the_agreement_and_asks_everyone_again(terminal, admin, texts):
+    me = admin.get_current_user()
+    accepted = "dspace.agreements.end-user"
+    admin.update_eperson_metadata(me, [MetadataPatch(op="add", path=f"/metadata/{accepted}", value={"value": "true"})])
+    async with terminal(SERVER) as here:
+        await log_in(here, "admin@example.org", "admin")
+        await here.press("5")
+        await here.point("#sections", "Texts of the site")
+        await here.press("enter")
+        await here.point("#records", "User agreement")
+        await here.press("enter", "a")
+        here.app.screen.query_one("TextArea").text = "# Be kind"
+        here.app.screen.query_one("Input").value = "en"
+        await here.press("ctrl+s")
+        assert "Ask everyone again" in here.text
+        await here.press("up", "enter")
+        [value] = (await here.app.client.get_sites()).objects[0].metadata["dc.rights"]
+        assert (value.value, value.language) == ("# Be kind", "en")
+    for _ in range(60):
+        if accepted not in admin.get_current_user().metadata:
+            return
+        time.sleep(0.5)
+    raise AssertionError("The person doesn't have to accept it again")

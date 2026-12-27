@@ -46,6 +46,7 @@ from dspace_tui.sections import Section
 from dspace_tui.sections import pick
 from dspace_tui.session import Session
 from dspace_tui.suggestions import Suggestions
+from dspace_tui.texts import Texts
 from dspace_tui.waiting import Waiting
 from dspace_tui.widgets import QUIET
 from dspace_tui.widgets import ResultList
@@ -341,6 +342,7 @@ SECTIONS: list[Section] = [
     system.Processes(),
     system.Parts(),
     system.Alerts(),
+    Texts(),
     system.Audit(),
     system.Reports(),
     Quality(),
