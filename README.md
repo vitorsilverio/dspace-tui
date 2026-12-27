@@ -107,6 +107,7 @@ The footer shows the other keys of each screen, and the mouse works too.
 | 0.11.0 | Repeated items: find them, compare them and make one of each group, without deleting anything |
 | 0.12.0 | Content: versions, relations with other items, other collections, logos and item templates |
 | 0.13.0 | Submissions that start from a file or from another service, with a Creative Commons license and links to people |
+| 0.13.1 | Metadata in several languages: an edit no longer changes the value of another language in DSpace 10, and keeps who can see a restricted value |
 | 0.14.0 | Acting as someone else, browsing from A to Z, connecting a profile with ORCID, and the submission fields that were missing |
 | 0.15.0 | The rest of the administration: texts of the site, supervision of submissions, access to many items and exports of searches |
 | 0.16.0 | The rest of what each person does: account, emails about what is new, copies of closed files and feedback |
