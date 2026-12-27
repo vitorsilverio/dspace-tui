@@ -25,6 +25,8 @@ from dspace_tui.connection import ServerProblem
 from dspace_tui.connection import every
 from dspace_tui.details import Details
 from dspace_tui.dialogs import Choice
+from dspace_tui.settings import Bookmark
+from dspace_tui.settings import place_of
 from dspace_tui.widgets import QUIET
 from dspace_tui.widgets import ResultList
 from dspace_tui.widgets import ServerScreen
@@ -80,6 +82,7 @@ class BrowseScreen(ServerScreen):
         Binding("b", "other", "Another list"),
         Binding("s", "turn_around", "Reverse"),
         Binding("f", "find", "Starts with"),
+        Binding("asterisk", "app.bookmark", "Bookmark", key_display="*"),
         *QUIET,
         Binding("escape", "back", "Back"),
     ]
@@ -93,6 +96,8 @@ class BrowseScreen(ServerScreen):
         self.tab = tab
         # The newest dates first, and the rest from A to Z
         self.backwards = index.dataType == "date"
+        # What to start with
+        self.starts = ""
         # Whose items are at the right side
         self.current: BrowseEntry | VocabularyEntry | None = None
         self.AUTO_FOCUS = "#terms" if self.is_tree else "#values" if self.has_values else "#found"
@@ -109,7 +114,7 @@ class BrowseScreen(ServerScreen):
         yield TopBar(self.tab)
         if not self.is_tree:
             hint = "A year, to start there" if self.index.dataType == "date" else "The first letters"
-            yield Input(placeholder=hint, id="starts", classes="box")
+            yield Input(self.starts, placeholder=hint, id="starts", classes="box")
         with Horizontal():
             if self.is_tree:
                 tree: Tree[VocabularyEntry] = Tree("", id="terms", classes="box")
@@ -133,6 +138,20 @@ class BrowseScreen(ServerScreen):
         if not self.is_tree:
             self.query_one("#starts").border_title = "Starts with"
         self.action_reload()
+
+    def bookmark(self) -> Bookmark:
+        name, one = name_of(self.index), self.current
+        place = {"in": place_of(self.scope)} if self.scope else {}
+        inside = [objects.title(self.scope)] if self.scope else []
+        value = objects.one_line(one.value) if one and self.focused is self.query_one("#found") else ""
+        if self.is_tree and value:
+            # A tree has no place to start from, but a search has the same items
+            has_it = {"field": self.index.facetType or "subject", "how": "equals", "value": one.value, "label": value}
+            return Bookmark(" · ".join([value, *inside]), "search", {"filters": [has_it], **place})
+        starts = "" if self.is_tree else value or self.query_one("#starts", Input).value.strip()
+        where = {"list": self.index.id, "starts": starts, "backwards": self.backwards}
+        where = {key: value for key, value in where.items() if value}
+        return Bookmark(" · ".join([name, *([starts] if starts else []), *inside]), "list", {**where, **place})
 
     @property
     def main(self) -> ResultList | Tree:

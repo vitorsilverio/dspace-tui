@@ -63,6 +63,9 @@ class ReviewScreen(ItemScreen):
         self.action: WorkflowAction | None = None
         self.options: list[str] = []
 
+    def bookmark(self) -> None:
+        """It is not in the repository yet, so nothing leads to it."""
+
     def compose(self) -> ComposeResult:
         yield TopBar(self.tab)
         with Horizontal():

@@ -208,6 +208,8 @@ class CheckList(ManageList):
 class FoundScreen(RelatedScreen):
     """The items that have a problem which only the search knows."""
 
+    KEPT_AS = "found"
+
     def __init__(self, name: str, words: str, about: str, scope: DSpaceObject | None, tab: str):
         super().__init__(Group(name, 0, [], words), about, tab)
         self.configuration = CONFIGURATION

@@ -10,6 +10,9 @@ dspace-tui demo.dspace.org
 The address can be the one of the web interface or of the REST API, and `https://` is optional. Without an address, the app
 asks for one and lists the repositories that you used before. Press `c` to go to another one.
 
+In that list, `e` gives a repository a name that only you see, such as "Tests" and "Production" for two that say the same about
+themselves. `del` takes one out of the list, with its bookmarks.
+
 ## Home
 ![The home page](home.png)
 
@@ -52,6 +55,32 @@ Administrators have `e` for [what was found](system.md#from-a-search).
 ### Go to an address
 Press `g` from anywhere, and type a handle, a DOI or the uuid of an item, a community or a collection. A whole address works
 too, such as the one of a page of the web interface.
+
+## Bookmarks
+![The bookmarks of a repository](bookmarks.png)
+
+Press `*` to keep what is on the screen, and `B` to come back to it another day.
+
+- It works on an item, a community, a collection, a list from A to Z, and every search: with its words, filters, order and the
+  collection that it is in. The searches of the [submissions that wait](reviews.md) and of the
+  [metadata check-up](checkup.md) too.
+- You choose the name. `*` again on the same thing gives it another one.
+- In the list, `enter` opens a bookmark, `e` changes its name, `del` removes it, and `/` finds one by some words.
+- A search runs again each time, so it has what is new. When an item or a collection is not in the repository any more, the
+  app says so and offers to remove the bookmark.
+- While you type in a box, `*` is only a letter. Press `escape` or `enter` first.
+
+Each repository has its own bookmarks. They are on your computer, not on the server, and the list says in which file:
+
+| System | File |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\dspace-tui\settings.json` |
+| macOS | `~/Library/Application Support/dspace-tui/settings.json` |
+| Linux | `~/.config/dspace-tui/settings.json` |
+
+Copy it to have the same repositories, names and bookmarks on another computer. It has no password and no login, but it does
+have the titles and the words that you kept. You can also change it with any editor. If it ends up with a mistake, the app
+reads what it can and leaves the file as it was in `settings-with-a-mistake.json`, beside it.
 
 ## Browse from A to Z
 ![The authors, and the items of one of them](browse.png)

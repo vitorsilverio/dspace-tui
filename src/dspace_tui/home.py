@@ -123,6 +123,7 @@ class HomeScreen(ServerScreen):
         Binding("w", "wrong_dates", "Wrong dates"),
         Binding("b", "browse", "Browse"),
         Binding("i", "about", "About"),
+        Binding("B", "app.bookmarks", "Bookmarks"),
     ]
     RECENT = 20
 

@@ -63,6 +63,10 @@ and opens an issue. When you add or finish something, change the list and write 
   for scripts, statistics and the state of the server, `tests/integrating.py` the one for the other systems, and
   `tests/linking.py` the one for versions, relationships, item templates and logos. The disposable DSpace has its own simulated
   systems, in `tests/docker/services.py`.
+- `tests/test_every_screen.py` opens every screen of the disposable DSpace by pressing its keys, as an administrator, as someone
+  else and as an administrator who acts as them. It fails when one shows an error or doesn't go back. A new key that changes
+  something without asking first goes in its `LEFT_ALONE`. The web interface isn't there, so what needs it fails too.
+- The keys in the table of the README and what the app keeps on the disk stay as they are until 2.0.0.
 - Test through the interface, with the keys that a person presses. See `run_test` in Textual. The tests turn off what moves,
   and `terminal(..., moving=True)` turns it on.
 - The simulated server only knows what we told it. Copy its answers from a real one, and don't call something done until it
@@ -86,7 +90,10 @@ and opens an issue. When you add or finish something, change the list and write 
 - `src/dspace_tui/session.py` and `account.py`: who is logged in and what they may do, and the screens to log in and out. A
   login is a new client, and `session_changed` tells every screen to load again. When an administrator acts as someone else,
   `answer` in `app.py` asks everything in the name of that person, and `myself` keeps who is really there.
-- `src/dspace_tui/settings.py`: what is kept on the disk.
+- `src/dspace_tui/settings.py`: what is kept on the disk. People copy this file and change it by hand, so it is read with care, and
+  what an old version wrote has to work in the next ones. Every change starts from what is in the file, through `change`.
+- `src/dspace_tui/bookmarks.py`: the kinds of bookmarks, and how to open each one. `bookmark` of a `ServerScreen` says what leads
+  back to it. A new screen with a search needs one.
 - `src/dspace_tui/widgets.py`: what the screens share. `ServerScreen` is the base of the screens that show a server, and its
   `fill` asks the server for the content of a widget, with the loading sign and the error.
 - `src/dspace_tui/dialogs.py`: the windows on top of a screen. `Editor` stays open until the server accepted what was
