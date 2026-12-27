@@ -176,21 +176,30 @@ class Client(AsyncDSpaceClient):
     # Whether who is logged in administers the site, so that no level of security hides anything
     sees_all_levels = False
 
+    def __init__(self, *args: Any, **options: Any):
+        super().__init__(*args, **options)
+        self.was_asked = False
+        self.learning = asyncio.Lock()
+
     async def learn(self) -> None:
-        """Find out whether the server has to be asked for every language."""
-        for path in ("api/core/sites", "api/core/communities/search/top"):
-            try:
-                await super()._request("GET", path, params={"size": 1, **self.ALL})
-            except DSpaceApiError as error:
-                if error.dspace_error.status == 400:
-                    self.knows_all = False
-                    return
-            else:
-                self.knows_all = True
-                return
+        """Find out whether the server has to be asked for every language. The other requests wait for it."""
+        async with self.learning:
+            for path in ("api/core/sites", "api/core/communities/search/top"):
+                if self.knows_all is not None:
+                    break
+                try:
+                    await super()._request("GET", path, params={"size": 1, **self.ALL})
+                except DSpaceApiError as error:
+                    if error.dspace_error.status == 400:
+                        self.knows_all = False
+                else:
+                    self.knows_all = True
+            self.was_asked = True
 
     async def _request(self, method: str, path: str, **options: Any) -> httpx.Response:
         if self.PLACES.match(path):
+            if not self.was_asked:
+                await self.learn()
             if method == "PATCH":
                 await self.check_places(path, options.get("json") or [])
             if self.knows_all and "projection=" not in path:
@@ -227,14 +236,7 @@ class Client(AsyncDSpaceClient):
 
 
 async def open_client(address: str) -> AsyncDSpaceClient:
-    client = await Client(address, timeout=TIMEOUT).connect()
-    try:
-        await client.learn()
-    except BaseException:
-        # Nobody gets the client, so nobody else can close it
-        await client.close()
-        raise
-    return client
+    return await Client(address, timeout=TIMEOUT).connect()
 
 
 async def connect(address: str) -> tuple[AsyncDSpaceClient, str]:
