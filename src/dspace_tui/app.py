@@ -191,7 +191,12 @@ class DSpaceTui(App[None]):
             if worker.node is not self:
                 worker.cancel()
         self.session, self.owner, self.checkup = session, session.user, None
+        self.tell_client()
         await self.renew(tab)
+
+    def tell_client(self) -> None:
+        """Who only administers a part of the site can have values hidden from them, so changes need more care."""
+        self.client.sees_all_levels = self.session is not None and "administratorOf" in self.session.may
 
     def choose_person(self) -> None:
         choose_person(self)
@@ -297,6 +302,7 @@ class DSpaceTui(App[None]):
 
     async def change_session(self, client: AsyncDSpaceClient, session: Session | None) -> None:
         old, self.client, self.session, self.myself = self.client, client, session, None
+        self.tell_client()
         self.checkup = None
         self.session_changed.publish(session)
         await old.close()
