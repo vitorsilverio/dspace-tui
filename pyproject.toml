@@ -1,6 +1,6 @@
 [project]
 name = "dspace-tui"
-version = "1.0.0"
+version = "1.0.1"
 description = "Explore and manage any DSpace repository from the terminal"
 license = "MIT"
 authors = [{ name = "Vítor", email = "vitor.silverio.rodrigues@gmail.com" }]
@@ -9,7 +9,7 @@ requires-python = ">=3.11,<4.0"
 keywords = ["dspace", "repository", "terminal", "tui"]
 dependencies = [
     # The exact version that the tests ran with. Dependabot moves it to each new one, and that makes a release
-    "dspace-client ==1.0.2",
+    "dspace-client ==1.0.5",
     "httpx >=0.24.1,<1.0",
     "platformdirs >=4.0,<5.0",
     "textual >=8.2,<9.0",
