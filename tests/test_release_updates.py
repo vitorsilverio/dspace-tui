@@ -265,6 +265,13 @@ def test_each_version_of_dspace_client_makes_a_release():
     assert "poetry" not in project["tool"]
 
 
+def test_github_accepts_how_dependabot_changes_versions():
+    with open(".github/dependabot.yml", encoding="utf-8") as file:
+        strategies = re.findall(r"^ +versioning-strategy: (\S+)$", file.read(), re.MULTILINE)
+    # With "widen", which exists for other languages, GitHub refuses the file and there are no updates
+    assert strategies == ["increase-if-necessary"]
+
+
 def test_the_number_goes_through_the_checks_of_the_update(repository):
     repository.update("<1.0", "<2.0")
     assert repository.checked() == "1.0.2"

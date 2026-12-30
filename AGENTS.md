@@ -170,6 +170,10 @@ release by itself. These are the only releases that the maintainer doesn't make.
   `poetry.lock`, of the tests or of the actions changes nothing for who installs the package.
 - `[project]` has the exact version of `dspace-client`. So each new version of the library that passes the checks makes a new
   version of the app, and people get the app with the library that it was tested with.
+- `versioning-strategy` in `.github/dependabot.yml` is `increase-if-necessary`, which only changes a range that doesn't
+  accept the new version. GitHub refuses the file when the value is `widen`, which Dependabot doesn't have for Python, and
+  then there are no updates. The page of Dependabot in the dependency graph has the errors of the file.
+- Write ranges as `>=1.0,<2.0`. In those, Dependabot keeps the old versions.
 - Don't add a `[tool.poetry]` table to `pyproject.toml`. With it, Dependabot doesn't change the versions in `[project]`.
 - It doesn't when the update can go out with a planned version: the version or the code in `main` was not released yet, or an
   open pull request has a newer version.
